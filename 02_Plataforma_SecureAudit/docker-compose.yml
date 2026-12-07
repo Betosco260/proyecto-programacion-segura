@@ -1,5 +1,5 @@
-# Docker Compose de SecureAudit: nginx, php (Laravel PHP-FPM), api (Express), seed (una vez) y db (MariaDB).
-# Fase 3 agrega el perfil "tools"; Fase 4 worker y docker-proxy.
+# Docker Compose de SecureAudit: nginx, php (Laravel PHP-FPM), api (Express), worker (cola), redis, seed (una vez) y db (MariaDB).
+# Fase 3 agrega redis, worker y el volumen privado de archivos; Fase 4 el ejecutor aislado (docker-proxy).
 name: secureaudit
 
 services:
@@ -45,16 +45,70 @@ services:
       DB_NAME: ${MARIADB_DATABASE:-secureaudit}
       DB_USER: sa_app
       DB_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./setup.sh)}
+      UPLOAD_DIR: /data/uploads
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./setup.sh)}
     expose:
       - "3000"
+    volumes:
+      - uploads:/data/uploads      # archivos privados: no se montan en nginx
     depends_on:
       seed:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     networks:
       - backend            # solo red interna: nginx no la ve, solo Laravel la llama
     read_only: true
     tmpfs:
       - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  worker:
+    build: ./api
+    command: ["node", "src/worker.js"]
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_NAME: ${MARIADB_DATABASE:-secureaudit}
+      DB_USER: sa_app
+      DB_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./setup.sh)}
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (corre ./setup.sh)}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./setup.sh)}
+    volumes:
+      - uploads:/data/uploads:ro   # solo lectura: el worker nunca escribe archivos de usuarios
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./setup.sh)}", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    networks:
+      - backend            # solo red interna: api y worker
     cap_drop:
       - ALL
     security_opt:
@@ -103,7 +157,8 @@ services:
 networks:
   frontend: {}
   backend:
-    internal: true   # sin salida a Internet: aquí viven la base de datos y la API
+    internal: true   # sin salida a Internet: aquí viven la base de datos, Redis, la API y el worker
 
 volumes:
   db_data:
+  uploads:
