@@ -20,3 +20,17 @@ JWT: HS256, 1 h, `iss=secureaudit-api`, `aud=secureaudit-portal`, `tv` = versió
 npm install
 npm test
 ```
+
+## Intentos y archivos (Fase 3)
+
+| Método y ruta | Quién | Qué hace |
+|---|---|---|
+| `POST /submissions/cases/:caseId` | analyst | multipart: `script` (.py, ≤100 KB) y `document` opcional (.pdf/.txt/.md, ≤5 MB). Responde `202 {submission}` y lo encola |
+| `GET /submissions` | ambos | analyst: los suyos; auditor: todos |
+| `GET /submissions/:id` | dueño o auditor | estado del intento (`queued`, `running`, `done`, `failed`) |
+| `GET /submissions/:id/report` | dueño o auditor | `{status, score, report}` |
+| `GET /submissions/:id/source` y `/document` | dueño o auditor | descarga (siempre como adjunto) |
+
+Un intento ajeno responde 404, igual que uno que no existe. Los archivos se guardan en un volumen privado con nombre aleatorio y permisos 0600; nunca pasan por nginx.
+
+La cola (BullMQ sobre Redis) la consume `src/worker.js`. Hasta la Fase 4 el worker **no ejecuta** el script: marca el intento como `failed` con "Ejecutor aún no disponible". Los ejemplos de `examples/python/` usan una convención propuesta (JSON en stdout) que hay que confirmar con el equipo.
