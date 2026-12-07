@@ -35,3 +35,19 @@ CREATE TABLE IF NOT EXISTS cases (                     -- 1.10 Casos STRIDE
   updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS audit_log (                 -- Repudiación: usuario, operación, fecha y resultado
+  id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id    INT UNSIGNED NULL,
+  username   VARCHAR(40) NULL,
+  action     VARCHAR(60) NOT NULL,
+  entity     VARCHAR(40) NULL,
+  entity_id  INT UNSIGNED NULL,
+  outcome    ENUM('ok','denied','error') NOT NULL DEFAULT 'ok',
+  ip         VARCHAR(45) NULL,
+  detail     VARCHAR(500) NULL,
+  prev_hash  CHAR(64) NOT NULL,           -- cadena de hashes: detecta alteraciones
+  row_hash   CHAR(64) NOT NULL,
+  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX idx_audit_user (user_id), INDEX idx_audit_action (action)
+) ENGINE=InnoDB;
