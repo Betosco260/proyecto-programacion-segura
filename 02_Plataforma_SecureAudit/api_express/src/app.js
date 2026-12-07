@@ -14,6 +14,7 @@ app.get('/health', async (_req, res) => {
   try { await query('SELECT 1'); res.json({ status: 'ok' }); } catch { res.status(503).json({ status: 'db-down' }); }
 });
 
+app.use('/cases', require('./routes/cases'));
 app.use('/users', require('./routes/users'));
 
 app.use((_req, res) => res.status(404).json({ error: 'No encontrado' }));
