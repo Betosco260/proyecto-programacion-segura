@@ -1,0 +1,81 @@
+# Docker Compose base de SecureAudit: nginx, laravel (PHP-FPM), mariadb y redis.
+# Fase 2 agrega api y seed; Fase 3 el perfil tools (ejecutor); Fase 4 worker y docker-proxy.
+name: secureaudit
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./proxy_nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./proxy_nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./proxy_nginx/snippets:/etc/nginx/snippets:ro
+      - ./proxy_nginx/certs:/etc/nginx/certs:ro
+      - ./portal_laravel/public:/var/www/html/public:ro
+    depends_on:
+      - laravel
+    networks:
+      - frontend
+    security_opt:
+      - no-new-privileges:true
+
+  laravel:
+    build: ./portal_laravel
+    restart: unless-stopped
+    # Solo recibe lo que necesita: NO se le pasa el .env completo (tiene contraseñas y el secreto JWT).
+    environment:
+      API_URL: http://api:3000
+    networks:
+      - frontend
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  mariadb:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Define MARIADB_ROOT_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+      MARIADB_DATABASE: ${MARIADB_DATABASE:-secureaudit}
+      SA_APP_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./base_datos:/docker-entrypoint-initdb.d:ro    # 01-schema.sql y 02-grants.sh (Beto)
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./automatizacion/setup.sh)}", "--save", "", "--appendonly", "no"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  frontend: {}
+  backend:
+    internal: true   # sin salida a Internet: aquí viven la base de datos, Redis y (después) la API
+
+volumes:
+  db_data:
