@@ -2,6 +2,8 @@
 const express = require('express');
 const { makeDummyHash } = require('./passwords');
 const { loginRouter } = require('./routes/login');
+const { registerRouter } = require('./routes/register'); // fase2-registro
+const { passwordRouter } = require('./routes/password'); // fase2-registro
 
 function createApp({ repo, config }) {
   const app = express();
@@ -11,6 +13,8 @@ function createApp({ repo, config }) {
   const deps = { repo, config, dummyHash: makeDummyHash(config.bcryptCost) };
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
   app.use('/auth', loginRouter(deps));
+  app.use('/auth', registerRouter(deps)); // fase2-registro
+  app.use('/auth', passwordRouter(deps)); // fase2-registro
 
   app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 
