@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\EnsureApiRole;
+use App\Http\Middleware\EnsureAuthenticated;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -11,7 +13,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Middlewares de sesion y rol se registran en Fase 2
+        // Detrás de Nginx: confiar en X-Forwarded-* para detectar HTTPS e IP real.
+        $middleware->trustProxies(at: '*');
+        $middleware->alias([
+            'api.auth' => EnsureAuthenticated::class,
+            'api.role' => EnsureApiRole::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //
