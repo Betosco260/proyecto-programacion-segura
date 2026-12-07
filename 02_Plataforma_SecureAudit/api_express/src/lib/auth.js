@@ -2,6 +2,7 @@
 const jwt = require('jsonwebtoken');
 const config = require('./config');
 const { query } = require('./db');
+const audit = require('./audit');
 
 function sign(user) {
   return jwt.sign({ role: user.role, username: user.username }, config.jwt.secret, {
@@ -35,7 +36,6 @@ async function authenticate(req, res, next) {
 function requireRole(...roles) {
   return async (req, res, next) => {
     if (roles.includes(req.user.role)) return next();
-    const audit = require('./audit');
     await audit.record({ user: req.user, action: 'access.denied', outcome: 'denied', ip: req.ip, detail: `${req.method} ${req.originalUrl}` });
     return res.status(403).json({ error: 'Permisos insuficientes' });
   };
