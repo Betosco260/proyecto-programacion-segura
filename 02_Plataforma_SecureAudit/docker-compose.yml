@@ -12,7 +12,7 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/certs:/etc/nginx/certs:ro
-      - ./laravel/public:/var/www/html/public:ro
+      - ./portal_laravel/public:/var/www/html/public:ro
     depends_on:
       - php
     networks:
@@ -21,7 +21,7 @@ services:
       - no-new-privileges:true
 
   php:
-    build: ./laravel
+    build: ./portal_laravel
     restart: unless-stopped
     env_file: .env
     depends_on:

@@ -9,7 +9,7 @@ Internet -> nginx (TLS) -> php (Laravel PHP-FPM) -> db (MariaDB)
 ```
 
 - `nginx`: único servicio expuesto (80 redirige a 443). La API de Express no se publica a Internet.
-- `php`: portal Laravel. Se construye desde `./laravel`.
+- `php`: portal Laravel. Se construye desde `./portal_laravel`.
 - `db`: MariaDB en una red interna sin salida a Internet.
 - Fases siguientes: `api` (Express), worker, docker-proxy y ejecutor aislado.
 
