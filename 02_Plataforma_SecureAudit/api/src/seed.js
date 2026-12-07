@@ -1,9 +1,9 @@
 'use strict';
-// Siembra única: crea la tabla users, un Auditor y un Analista de demostración, y deja a sa_app
-// (el usuario con mínimos privilegios que usa la API) solo SELECT/INSERT/UPDATE sobre users.
+// Siembra única: crea las tablas (users, files, submissions), un Auditor y un Analista de demostración, y deja a sa_app
+// (el usuario con mínimos privilegios que usa la API) solo SELECT/INSERT/UPDATE sobre ellas.
 // Corre una vez como servicio "seed" de Compose, con la contraseña root, y se apaga.
 const mysql = require('mysql2/promise');
-const { USERS_TABLE } = require('./schema');
+const { TABLES } = require('./schema');
 const { hashPassword, checkPolicy } = require('./passwords');
 
 const need = (name) => {
@@ -22,7 +22,7 @@ async function main() {
     database: dbName,
   });
 
-  await conn.query(USERS_TABLE);
+  for (const ddl of TABLES) await conn.query(ddl);
 
   const seeds = [
     { username: need('SEED_AUDITOR_USERNAME'), full_name: 'Auditor', password: need('SEED_AUDITOR_PASSWORD'), role: 'auditor' },
@@ -42,8 +42,11 @@ async function main() {
 
   // Usuario de la API con mínimos privilegios (si el SQL de db/init ya lo creó, no se toca).
   await conn.query('CREATE USER IF NOT EXISTS ?@\'%\' IDENTIFIED BY ?', ['sa_app', need('SA_APP_PASSWORD')]);
-  await conn.query(`GRANT SELECT, INSERT, UPDATE ON \`${dbName.replace(/`/g, '')}\`.users TO ?@'%'`, ['sa_app']);
-  console.log('[seed] permisos mínimos de sa_app sobre users listos');
+  const db = dbName.replace(/`/g, '');
+  for (const table of ['users', 'files', 'submissions']) {
+    await conn.query(`GRANT SELECT, INSERT, UPDATE ON \`${db}\`.\`${table}\` TO ?@'%'`, ['sa_app']);
+  }
+  console.log('[seed] permisos mínimos de sa_app (SELECT/INSERT/UPDATE) sobre users, files y submissions listos');
 
   await conn.end();
 }
