@@ -1,0 +1,61 @@
+# Docker Compose base de SecureAudit (Fase 1): nginx, php (Laravel PHP-FPM) y db (MariaDB).
+# Fase 2 agrega el servicio api (Express) y la siembra; Fase 3 el perfil "tools"; Fase 4 worker y docker-proxy.
+name: secureaudit
+
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - ./laravel/public:/var/www/html/public:ro
+    depends_on:
+      - php
+    networks:
+      - frontend
+    security_opt:
+      - no-new-privileges:true
+
+  php:
+    build: ./laravel
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Define MARIADB_ROOT_PASSWORD en .env (corre ./setup.sh)}
+      MARIADB_DATABASE: ${MARIADB_DATABASE:-secureaudit}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  frontend: {}
+  backend:
+    internal: true   # sin salida a Internet: aquí viven la base de datos y, más adelante, la API
+
+volumes:
+  db_data:
