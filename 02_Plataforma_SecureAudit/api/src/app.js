@@ -4,8 +4,10 @@ const { makeDummyHash } = require('./passwords');
 const { loginRouter } = require('./routes/login');
 const { registerRouter } = require('./routes/register'); // fase2-registro
 const { passwordRouter } = require('./routes/password'); // fase2-registro
+const { submissionsRouter } = require('./routes/submissions');
 
-function createApp({ repo, config }) {
+// submissions y storage son opcionales para que las rutas de auth se puedan probar solas.
+function createApp({ repo, config, submissions, storage, enqueue = async () => {} }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '10kb' }));
@@ -15,6 +17,8 @@ function createApp({ repo, config }) {
   app.use('/auth', loginRouter(deps));
   app.use('/auth', registerRouter(deps)); // fase2-registro
   app.use('/auth', passwordRouter(deps)); // fase2-registro
+
+  if (submissions && storage) app.use('/submissions', submissionsRouter({ ...deps, submissions, storage, enqueue }));
 
   app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 

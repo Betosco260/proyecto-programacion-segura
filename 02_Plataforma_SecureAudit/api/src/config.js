@@ -16,6 +16,12 @@ function loadConfig(env = process.env) {
       issuer: 'secureaudit-api',
       audience: 'secureaudit-portal',
     },
+    uploadDir: env.UPLOAD_DIR || '/data/uploads',
+    redis: {
+      host: env.REDIS_HOST || 'redis',
+      port: Number(env.REDIS_PORT || 6379),
+      password: env.REDIS_PASSWORD || undefined,
+    },
     db: {
       host: env.DB_HOST || 'db',
       port: Number(env.DB_PORT || 3306),
