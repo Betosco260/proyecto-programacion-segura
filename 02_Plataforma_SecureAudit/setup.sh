@@ -12,8 +12,12 @@ if [[ ! -f .env ]]; then
   cp .env.example .env
   sed -i "s|^MARIADB_ROOT_PASSWORD=.*|MARIADB_ROOT_PASSWORD=$(openssl rand -hex 24)|" .env
   sed -i "s|^SA_APP_PASSWORD=.*|SA_APP_PASSWORD=$(openssl rand -hex 24)|" .env
+  sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
+  sed -i "s|^SEED_AUDITOR_PASSWORD=.*|SEED_AUDITOR_PASSWORD=$(openssl rand -hex 12)|" .env
+  sed -i "s|^SEED_ANALYST_PASSWORD=.*|SEED_ANALYST_PASSWORD=$(openssl rand -hex 12)|" .env
   chmod 600 .env
   echo "[ok] .env creado con secretos aleatorios"
+  echo "     Usuarios de demostración: ver SEED_* en .env (usuario auditor / analista)"
 else
   echo "[--] .env ya existe, no se modifica"
 fi

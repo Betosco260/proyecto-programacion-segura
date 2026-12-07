@@ -1,5 +1,5 @@
-# Docker Compose base de SecureAudit (Fase 1): nginx, php (Laravel PHP-FPM) y db (MariaDB).
-# Fase 2 agrega el servicio api (Express) y la siembra; Fase 3 el perfil "tools"; Fase 4 worker y docker-proxy.
+# Docker Compose de SecureAudit: nginx, php (Laravel PHP-FPM), api (Express), seed (una vez) y db (MariaDB).
+# Fase 3 agrega el perfil "tools"; Fase 4 worker y docker-proxy.
 name: secureaudit
 
 services:
@@ -23,12 +23,60 @@ services:
   php:
     build: ./portal_laravel
     restart: unless-stopped
-    env_file: .env
+    # Solo recibe lo que necesita: NO se le pasa el .env completo (tiene la contraseña root y el secreto JWT).
+    environment:
+      API_URL: http://api:3000
+    depends_on:
+      - api
+    networks:
+      - frontend
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (corre ./setup.sh)}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1h}
+      DB_HOST: db
+      DB_NAME: ${MARIADB_DATABASE:-secureaudit}
+      DB_USER: sa_app
+      DB_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./setup.sh)}
+    expose:
+      - "3000"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    networks:
+      - backend            # solo red interna: nginx no la ve, solo Laravel la llama
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  seed:
+    build: ./api
+    command: ["node", "src/seed.js"]
+    restart: "no"
+    environment:
+      DB_HOST: db
+      DB_NAME: ${MARIADB_DATABASE:-secureaudit}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Define MARIADB_ROOT_PASSWORD en .env (corre ./setup.sh)}
+      SA_APP_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./setup.sh)}
+      SEED_AUDITOR_USERNAME: ${SEED_AUDITOR_USERNAME:-auditor}
+      SEED_AUDITOR_PASSWORD: ${SEED_AUDITOR_PASSWORD:?Define SEED_AUDITOR_PASSWORD en .env (corre ./setup.sh)}
+      SEED_ANALYST_USERNAME: ${SEED_ANALYST_USERNAME:-analista}
+      SEED_ANALYST_PASSWORD: ${SEED_ANALYST_PASSWORD:?Define SEED_ANALYST_PASSWORD en .env (corre ./setup.sh)}
     depends_on:
       db:
         condition: service_healthy
     networks:
-      - frontend
       - backend
     security_opt:
       - no-new-privileges:true
@@ -55,7 +103,7 @@ services:
 networks:
   frontend: {}
   backend:
-    internal: true   # sin salida a Internet: aquí viven la base de datos y, más adelante, la API
+    internal: true   # sin salida a Internet: aquí viven la base de datos y la API
 
 volumes:
   db_data:
