@@ -38,7 +38,7 @@ plataforma/
 ├── nginx/
 │   ├── nginx.conf
 │   └── certs/          # el certificado y la llave se generan con setup.sh (no se suben)
-├── laravel/            # portal (Fase 1: José)
+├── portal_laravel/     # portal (José)
 ├── api/                # API Express (Fase 1: Rodrigo)
 └── db/init/            # SQL de inicialización (Fase 1: Beto)
 ```
