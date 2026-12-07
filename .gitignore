@@ -1,0 +1,19 @@
+# Secretos y credenciales
+.env
+CREDENCIALES.txt
+certificados_tls/*.key
+certificados_tls/*.crt
+
+# Dependencias y compilados
+node_modules/
+vendor/
+__pycache__/
+*.pyc
+
+# Logs y temporales
+*.log
+.DS_Store
+Thumbs.db
+
+# Documentos originales del curso (no se suben al repositorio)
+01_Documentos_Originales/
