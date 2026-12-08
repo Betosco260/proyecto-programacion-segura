@@ -15,6 +15,7 @@ app.get('/health', async (_req, res) => {
 });
 
 app.use('/users', require('./routes/users'));
+app.use('/auth', require('./routes/auth'));
 
 app.use((_req, res) => res.status(404).json({ error: 'No encontrado' }));
 // Errores: nunca se filtran trazas ni detalles internos al cliente.
