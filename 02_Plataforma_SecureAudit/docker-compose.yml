@@ -1,5 +1,5 @@
-# Docker Compose base de SecureAudit: nginx, laravel (PHP-FPM), mariadb y redis.
-# Fase 2 agrega api y seed; Fase 3 el perfil tools (ejecutor); Fase 4 worker y docker-proxy.
+# Docker Compose de SecureAudit: nginx, laravel (PHP-FPM), api (Express), seed (una vez), mariadb y redis.
+# Fase 3 agrega el perfil tools (ejecutor); Fase 4 worker y docker-proxy.
 name: secureaudit
 
 services:
@@ -28,8 +28,71 @@ services:
     # Solo recibe lo que necesita: NO se le pasa el .env completo (tiene contraseñas y el secreto JWT).
     environment:
       API_URL: http://api:3000
+    depends_on:
+      api:
+        condition: service_healthy
     networks:
       - frontend
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build: ./api_express
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (corre ./automatizacion/setup.sh)}
+      DB_HOST: mariadb
+      DB_NAME: ${MARIADB_DATABASE:-secureaudit}
+      DB_USER: sa_app                       # usuario con mínimos privilegios, nunca root
+      DB_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+      FILES_DIR: /data/files
+    volumes:
+      - files:/data/files                   # archivos privados: no se montan en nginx
+    expose:
+      - "3000"                              # solo visible dentro de la red interna
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend                             # sin salida a Internet; nginx no la ve, solo laravel la llama
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # Siembra de usuarios y casos: corre una vez y se apaga (idempotente). Usa sa_app, no root.
+  seed:
+    build: ./api_express
+    command: ["node", "src/seed.js"]
+    restart: "no"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (corre ./automatizacion/setup.sh)}
+      DB_HOST: mariadb
+      DB_NAME: ${MARIADB_DATABASE:-secureaudit}
+      DB_USER: sa_app
+      DB_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+      SEED_AUDITOR_PASSWORD: ${SEED_AUDITOR_PASSWORD:?Define SEED_AUDITOR_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+      SEED_ANALYST_PASSWORD: ${SEED_ANALYST_PASSWORD:?Define SEED_ANALYST_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    networks:
       - backend
     security_opt:
       - no-new-privileges:true
@@ -43,7 +106,7 @@ services:
       SA_APP_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./automatizacion/setup.sh)}
     volumes:
       - db_data:/var/lib/mysql
-      - ./base_datos:/docker-entrypoint-initdb.d:ro    # 01-schema.sql y 02-grants.sh (Beto)
+      - ./db/init:/docker-entrypoint-initdb.d:ro    # 01-schema.sql y 02-grants.sh (Beto)
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
@@ -75,7 +138,8 @@ services:
 networks:
   frontend: {}
   backend:
-    internal: true   # sin salida a Internet: aquí viven la base de datos, Redis y (después) la API
+    internal: true   # sin salida a Internet: aquí viven la base de datos, Redis y la API
 
 volumes:
   db_data:
+  files:
