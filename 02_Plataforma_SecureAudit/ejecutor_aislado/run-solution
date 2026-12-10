@@ -1,0 +1,12 @@
+#!/bin/sh
+# Ejecuta la solución del analista SIN privilegios (uid 20001, sin capacidades) leyendo la entrada de stdin.
+# Lo usan el harness y los scripts de sanitización del Auditor:  printf '%s\n' "$PAYLOAD" | /harness/run-solution
+cd /srv/target || exit 99
+case "$SOLUTION_LANG" in
+  python) set -- python3 -I -B /work/sol/solution ;;
+  *)      set -- bash /work/sol/solution ;;
+esac
+exec timeout -s KILL "${SOLUTION_TIMEOUT:-10}" \
+  prlimit --fsize=262144 --core=0 \
+  setpriv --reuid=20001 --regid=20001 --clear-groups --bounding-set=-all --inh-caps=-all --no-new-privs \
+  env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp LANG=C.UTF-8 "$@"
