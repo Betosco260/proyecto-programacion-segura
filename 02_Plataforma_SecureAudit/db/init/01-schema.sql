@@ -51,3 +51,33 @@ CREATE TABLE IF NOT EXISTS audit_log (                 -- Repudiación: usuario,
   created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   INDEX idx_audit_user (user_id), INDEX idx_audit_action (action)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS files (                     -- Archivos subidos por los analistas (el contenido vive en disco)
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  owner_id      INT UNSIGNED NOT NULL,
+  kind          ENUM('script','document') NOT NULL,
+  original_name VARCHAR(255) NOT NULL,                 -- solo para mostrar; nunca se usa como ruta
+  stored_name   CHAR(36)     NOT NULL UNIQUE,          -- UUID: nombre real en el volumen privado
+  size_bytes    INT UNSIGNED NOT NULL,
+  sha256        CHAR(64)     NOT NULL,                 -- huella del contenido
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (owner_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS submissions (               -- Intentos de solución de un analista para un caso
+  id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  case_id          INT UNSIGNED NOT NULL,
+  user_id          INT UNSIGNED NOT NULL,
+  script_file_id   INT UNSIGNED NOT NULL,
+  document_file_id INT UNSIGNED NULL,
+  status           ENUM('queued','running','done','failed') NOT NULL DEFAULT 'queued',
+  score            DECIMAL(5,2) NULL,
+  report           TEXT NULL,
+  created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_submissions_user (user_id), INDEX idx_submissions_case (case_id),
+  FOREIGN KEY (case_id)          REFERENCES cases(id),
+  FOREIGN KEY (user_id)          REFERENCES users(id),
+  FOREIGN KEY (script_file_id)   REFERENCES files(id),
+  FOREIGN KEY (document_file_id) REFERENCES files(id)
+) ENGINE=InnoDB;
