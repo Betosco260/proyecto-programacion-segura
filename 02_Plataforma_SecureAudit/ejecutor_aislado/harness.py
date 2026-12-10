@@ -149,6 +149,25 @@ def main():
         return finish(f"Auditoría Fallida: error de ejecución (código {code})")
     stage("execution", "Ejecución de la solución", True, f"Terminó correctamente en el tiempo permitido ({timeout} s)")
 
+    # 3) Salida esperada
+    expected = open(f"{JOB}/expected.txt", encoding="utf-8").read()
+    same = normalize(actual) == normalize(expected)
+    stage("output", "Salida esperada", same, "La salida coincide" if same else "La salida no coincide con la esperada")
+
+    # 4) Estado final del servidor de pruebas
+    code, timed_out = run(["bash", f"{JOB}/final.sh"], 15, stdout_path="/work/final_out", env=env)
+    msg = first_line(read_tail("/work/final_out", 2000))
+    ok = code == 0
+    stage("final_state", "Estado final (remediación)", ok, msg or ("Vulnerabilidad corregida" if ok else "La vulnerabilidad persiste"))
+
+    # 5) Sanitización: escenario nuevo + entradas maliciosas elegidas por el Auditor
+    reset_target()
+    code, _ = run(["bash", "-s"], 15, stdin_path=f"{JOB}/init.sh", user=True, env=env)
+    code, timed_out = run(["bash", f"{JOB}/sanitize.sh"], timeout * 4 + 5, stdout_path="/work/san_out", env=env)
+    kill_sandbox_processes()
+    msg = first_line(read_tail("/work/san_out", 2000))
+    ok = code == 0
+    stage("sanitization", "Sanitización de entradas", ok, msg or ("Resiste entradas maliciosas" if ok else "Vulnerable a inyección de comandos"))
     return finish()
 
 
