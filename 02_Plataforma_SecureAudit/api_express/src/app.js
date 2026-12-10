@@ -15,6 +15,7 @@ app.get('/health', async (_req, res) => {
 });
 
 app.use('/users', require('./routes/users'));
+app.use('/audit', require('./routes/audit'));
 app.use('/auth', require('./routes/auth'));
 
 app.use((_req, res) => res.status(404).json({ error: 'No encontrado' }));
