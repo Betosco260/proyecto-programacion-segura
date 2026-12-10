@@ -1,0 +1,65 @@
+ANÁLISIS DEL ESCENARIO 2: CONTRASEÑAS EN LA BITÁCORA
+SecureAudit - Equipo 7 - Programación Segura
+
+1. Escenario
+
+Una aplicación registra cada intento de inicio de sesión en un archivo de bitácora. Junto con el
+usuario y el resultado, escribe la contraseña que la persona tecleó. Quien pueda leer la bitácora
+(administradores, soporte, un respaldo, una herramienta de monitoreo) puede leer contraseñas.
+
+2. Clasificación
+
+- Categoría STRIDE: Divulgación de información (Information disclosure).
+- Debilidad asociada: CWE-532, inserción de información sensible en un archivo de bitácora.
+- Elemento del DFD afectado: el flujo hacia el almacén de bitácora de auditoría.
+
+3. Por qué es un problema
+
+- La bitácora casi siempre está menos protegida que la base de datos: más gente la lee, se copia
+  a otros sistemas y se conserva en respaldos.
+- La base de datos guarda la contraseña con hash (bcrypt). La bitácora la tendría en claro y anularía
+  esa protección.
+- Muchas personas reutilizan contraseñas, así que la filtración se extiende a otros servicios.
+- Una bitácora de auditoría también protege contra la Repudiación: no puede ser a la vez evidencia
+  confiable y fuente de secretos.
+
+4. Estado inicial (caso2_escenario_vulnerable.py)
+
+El script registra "login usuario=ana contrasena=... resultado=ok". El verificador abre el archivo
+de bitácora y busca las contraseñas de prueba. Resultado esperado: fixed = false.
+
+5. Solución correcta (caso2_solucion_correcta.py)
+
+- La contraseña no se pasa a la función de registro. Lo que no se pasa no se puede filtrar por
+  descuido ni por una configuración de depuración.
+- La bitácora conserva lo útil para auditar: usuario, resultado y fecha.
+- Resultado esperado: fixed = true.
+
+6. Error común (caso2_solucion_incompleta.py)
+
+Se enmascara el campo con asteriscos, pero otra línea de depuración escribe la solicitud completa,
+contraseña incluida. Es el error más frecuente: arreglar un lugar y dejar otro. El verificador no
+revisa el código sino el resultado: busca el secreto en TODO el archivo. Resultado: fixed = false.
+
+7. Cómo se evalúa
+
+El verificador comprueba dos condiciones a la vez:
+1. Ninguna contraseña de prueba aparece en la bitácora.
+2. La bitácora sigue registrando usuario y resultado de cada intento.
+La segunda condición evita que se apruebe una "solución" que simplemente apaga la bitácora, porque
+eso crearía otro problema (pérdida de trazabilidad).
+
+8. Recomendaciones para la plataforma
+
+- No registrar contraseñas, tokens ni cuerpos completos de solicitudes de autenticación.
+- Si hace falta depurar, enmascarar o descartar los campos sensibles antes de llegar al registro.
+- Permisos restrictivos en los archivos de bitácora y retención limitada.
+- En SecureAudit, la bitácora de auditoría de la API guarda usuario, operación, resultado e IP, y
+  nunca la contraseña.
+
+9. Fuentes
+
+- CWE-532: Insertion of Sensitive Information into Log File. MITRE.
+  https://cwe.mitre.org/data/definitions/532.html
+- Logging Cheat Sheet. OWASP Cheat Sheet Series.
+  https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
