@@ -23,33 +23,45 @@ usuario y el resultado, escribe la contraseña que la persona tecleó. Quien pue
 - Una bitácora de auditoría también protege contra la Repudiación: no puede ser a la vez evidencia
   confiable y fuente de secretos.
 
-4. Estado inicial (caso2_escenario_vulnerable.py)
+4. El caso en la plataforma (carpeta caso2/)
 
-El script registra "login usuario=ana contrasena=... resultado=ok". El verificador abre el archivo
-de bitácora y busca las contraseñas de prueba. Resultado esperado: fixed = false.
+Cada archivo es un campo del caso que el Auditor da de alta, y lo usa el ejecutor aislado:
 
-5. Solución correcta (caso2_solucion_correcta.py)
+- init.sh       Escenario vulnerable: crea /srv/target/app/auditoria.log con dos intentos de inicio de
+                sesión que ya tienen la contraseña escrita (ana y beto).
+- input.txt     Entradas de validación que recibe la solución por stdin, una por línea, con el formato
+                usuario;contraseña;resultado (carla y dani).
+- expected.txt  Salida esperada de la solución: "2 eventos registrados".
+- final.sh      Estado final: ninguna contraseña (ni las viejas ni las nuevas) puede aparecer en la
+                bitácora, y la bitácora debe seguir registrando usuario y resultado de cada intento.
+- sanitize.sh   Entradas maliciosas: un $(comando), un `comando` y comillas y caracteres especiales
+                en la contraseña. No se debe ejecutar nada y nada de eso puede quedar en la bitácora.
 
-- La contraseña no se pasa a la función de registro. Lo que no se pasa no se puede filtrar por
-  descuido ni por una configuración de depuración.
-- La bitácora conserva lo útil para auditar: usuario, resultado y fecha.
-- Resultado esperado: fixed = true.
+5. Soluciones de ejemplo
 
-6. Error común (caso2_solucion_incompleta.py)
+- solucion_correcta.py     Limpia la bitácora que ya estaba escrita, registra solo usuario y resultado,
+                           valida el usuario y no interpreta la contraseña. Resultado: Aprobada.
+- solucion_incompleta.py   Deja de escribir contraseñas nuevas, pero no limpia la bitácora vieja.
+                           Resultado: falla en "Estado final (remediación)".
+- solucion_insegura.sh     Registra bien, pero usa eval con datos de la entrada: ejecuta lo que le
+                           metan. Resultado: falla en "Sanitización de entradas".
 
-Se enmascara el campo con asteriscos, pero otra línea de depuración escribe la solicitud completa,
-contraseña incluida. Es el error más frecuente: arreglar un lugar y dejar otro. El verificador no
-revisa el código sino el resultado: busca el secreto en TODO el archivo. Resultado: fixed = false.
+Cada solución se probó con el ejecutor real (harness.py) dentro de un contenedor con la raíz de solo
+lectura, tmpfs en /work y /srv/target y sin red.
 
-7. Cómo se evalúa
+6. Cómo se evalúa
 
-El verificador comprueba dos condiciones a la vez:
-1. Ninguna contraseña de prueba aparece en la bitácora.
-2. La bitácora sigue registrando usuario y resultado de cada intento.
-La segunda condición evita que se apruebe una "solución" que simplemente apaga la bitácora, porque
-eso crearía otro problema (pérdida de trazabilidad).
+El ejecutor aplica cuatro etapas, en este orden:
+1. Ejecución de la solución con las entradas de validación y límite de tiempo.
+2. Salida esperada: lo que imprime debe coincidir con expected.txt.
+3. Estado final: final.sh comprueba que la vulnerabilidad quedó corregida.
+4. Sanitización: sanitize.sh le manda entradas maliciosas y comprueba que no las ejecuta.
 
-8. Recomendaciones para la plataforma
+Estado final exige dos cosas a la vez: que no haya contraseñas y que la bitácora siga registrando.
+Así no se aprueba una "solución" que simplemente borra o apaga la bitácora, porque eso crearía otro
+problema: pérdida de trazabilidad.
+
+7. Recomendaciones para la plataforma
 
 - No registrar contraseñas, tokens ni cuerpos completos de solicitudes de autenticación.
 - Si hace falta depurar, enmascarar o descartar los campos sensibles antes de llegar al registro.
@@ -57,7 +69,7 @@ eso crearía otro problema (pérdida de trazabilidad).
 - En SecureAudit, la bitácora de auditoría de la API guarda usuario, operación, resultado e IP, y
   nunca la contraseña.
 
-9. Fuentes
+8. Fuentes
 
 - CWE-532: Insertion of Sensitive Information into Log File. MITRE.
   https://cwe.mitre.org/data/definitions/532.html
