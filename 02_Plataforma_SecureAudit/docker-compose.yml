@@ -135,6 +135,15 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Imagen del contenedor de ejecución aislada (1.7): se construye con `--profile tools`, no se ejecuta como servicio.
+  executor:
+    build: ./ejecutor_aislado
+    image: secureaudit/executor:1
+    profiles: ["tools"]
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+
 networks:
   frontend: {}
   backend:
