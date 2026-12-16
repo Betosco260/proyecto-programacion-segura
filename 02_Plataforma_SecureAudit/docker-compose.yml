@@ -23,7 +23,10 @@ services:
       - no-new-privileges:true
 
   laravel:
-    build: ./portal_laravel
+    build:
+      context: .                              # el Dockerfile copia proxy_nginx/ y portal_laravel/ desde la raíz
+      dockerfile: portal_laravel/Dockerfile
+      target: laravel                         # la etapa PHP-FPM (la última etapa del Dockerfile es nginx)
     restart: unless-stopped
     # Solo recibe lo que necesita: NO se le pasa el .env completo (tiene contraseñas y el secreto JWT).
     environment:
