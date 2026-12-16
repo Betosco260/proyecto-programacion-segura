@@ -11,7 +11,7 @@ const RULES = [
   { id: 'SA007', severity: 'crítica', re: /:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/, msg: 'Patrón de fork bomb' },
   { id: 'SA008', severity: 'media', re: /\bchmod\s+(-R\s+)?(0?777|a\+rwx)\b/, msg: 'Permisos excesivos (777)' },
   { id: 'SA009', severity: 'baja', re: /\bsudo\b|\bsu\s+-/, msg: 'Intento de elevación de privilegios' },
-  { id: 'SA010', severity: 'baja', re: /\bwhile\s+(true|:)\b|while\s+True\b/, msg: 'Bucle potencialmente infinito' },
+  { id: 'SA010', severity: 'baja', re: /\bwhile\s+(?:true\b|:(?=[\s;]|$))|while\s+True\b/, msg: 'Bucle potencialmente infinito' },
 ];
 
 function analyze(source) {

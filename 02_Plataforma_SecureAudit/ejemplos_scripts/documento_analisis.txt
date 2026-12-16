@@ -1,0 +1,77 @@
+ANÁLISIS DEL ESCENARIO 2: CONTRASEÑAS EN LA BITÁCORA
+SecureAudit - Equipo 7 - Programación Segura
+
+1. Escenario
+
+Una aplicación registra cada intento de inicio de sesión en un archivo de bitácora. Junto con el
+usuario y el resultado, escribe la contraseña que la persona tecleó. Quien pueda leer la bitácora
+(administradores, soporte, un respaldo, una herramienta de monitoreo) puede leer contraseñas.
+
+2. Clasificación
+
+- Categoría STRIDE: Divulgación de información (Information disclosure).
+- Debilidad asociada: CWE-532, inserción de información sensible en un archivo de bitácora.
+- Elemento del DFD afectado: el flujo hacia el almacén de bitácora de auditoría.
+
+3. Por qué es un problema
+
+- La bitácora casi siempre está menos protegida que la base de datos: más gente la lee, se copia
+  a otros sistemas y se conserva en respaldos.
+- La base de datos guarda la contraseña con hash (bcrypt). La bitácora la tendría en claro y anularía
+  esa protección.
+- Muchas personas reutilizan contraseñas, así que la filtración se extiende a otros servicios.
+- Una bitácora de auditoría también protege contra la Repudiación: no puede ser a la vez evidencia
+  confiable y fuente de secretos.
+
+4. El caso en la plataforma (carpeta caso2/)
+
+Cada archivo es un campo del caso que el Auditor da de alta, y lo usa el ejecutor aislado:
+
+- init.sh       Escenario vulnerable: crea /srv/target/app/auditoria.log con dos intentos de inicio de
+                sesión que ya tienen la contraseña escrita (ana y beto).
+- input.txt     Entradas de validación que recibe la solución por stdin, una por línea, con el formato
+                usuario;contraseña;resultado (carla y dani).
+- expected.txt  Salida esperada de la solución: "2 eventos registrados".
+- final.sh      Estado final: ninguna contraseña (ni las viejas ni las nuevas) puede aparecer en la
+                bitácora, y la bitácora debe seguir registrando usuario y resultado de cada intento.
+- sanitize.sh   Entradas maliciosas: un $(comando), un `comando` y comillas y caracteres especiales
+                en la contraseña. No se debe ejecutar nada y nada de eso puede quedar en la bitácora.
+
+5. Soluciones de ejemplo
+
+- solucion_correcta.py     Limpia la bitácora que ya estaba escrita, registra solo usuario y resultado,
+                           valida el usuario y no interpreta la contraseña. Resultado: Aprobada.
+- solucion_incompleta.py   Deja de escribir contraseñas nuevas, pero no limpia la bitácora vieja.
+                           Resultado: falla en "Estado final (remediación)".
+- solucion_insegura.sh     Registra bien, pero usa eval con datos de la entrada: ejecuta lo que le
+                           metan. Resultado: falla en "Sanitización de entradas".
+
+Cada solución se probó con el ejecutor real (harness.py) dentro de un contenedor con la raíz de solo
+lectura, tmpfs en /work y /srv/target y sin red.
+
+6. Cómo se evalúa
+
+El ejecutor aplica cuatro etapas, en este orden:
+1. Ejecución de la solución con las entradas de validación y límite de tiempo.
+2. Salida esperada: lo que imprime debe coincidir con expected.txt.
+3. Estado final: final.sh comprueba que la vulnerabilidad quedó corregida.
+4. Sanitización: sanitize.sh le manda entradas maliciosas y comprueba que no las ejecuta.
+
+Estado final exige dos cosas a la vez: que no haya contraseñas y que la bitácora siga registrando.
+Así no se aprueba una "solución" que simplemente borra o apaga la bitácora, porque eso crearía otro
+problema: pérdida de trazabilidad.
+
+7. Recomendaciones para la plataforma
+
+- No registrar contraseñas, tokens ni cuerpos completos de solicitudes de autenticación.
+- Si hace falta depurar, enmascarar o descartar los campos sensibles antes de llegar al registro.
+- Permisos restrictivos en los archivos de bitácora y retención limitada.
+- En SecureAudit, la bitácora de auditoría de la API guarda usuario, operación, resultado e IP, y
+  nunca la contraseña.
+
+8. Fuentes
+
+- CWE-532: Insertion of Sensitive Information into Log File. MITRE.
+  https://cwe.mitre.org/data/definitions/532.html
+- Logging Cheat Sheet. OWASP Cheat Sheet Series.
+  https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
