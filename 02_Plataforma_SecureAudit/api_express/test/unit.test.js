@@ -321,3 +321,247 @@ test('Rutas desconocidas dentro de /auth -> 404 en formato {error}', async () =>
   const r = await call('GET', '/auth/nada');
   assert.equal(r.status, 404); assert.ok(r.body.error);
 });
+
+// =====================================================================================
+// Fase 4: pruebas de bitácora (cadena de hashes), roles, archivos privados y cola.
+// =====================================================================================
+const nodeFs = require('node:fs');
+const nodeOs = require('node:os');
+const nodePath = require('node:path');
+const nodeCrypto = require('node:crypto');
+const { spawn: spawnProc, spawnSync } = require('node:child_process');
+const express = require('express');
+const audit = require('../src/lib/audit');
+const { createFileStore, checkFile, cleanName } = require('../src/lib/files');
+const { createQueue, createWorker } = require('../src/lib/queue');
+
+// ---------- bitácora: almacén en memoria con la misma interfaz que usa audit.js ----------
+const GENESIS = '0'.repeat(64);
+const chain = { rows: [], rollbacks: 0, sqls: [], failInsert: false };
+const pruebaGetConnection = pool.getConnection;   // la base falsa de arriba
+const pruebaQuery = pool.query;
+
+function usarAlmacenDeBitacora() {
+  chain.rows = []; chain.rollbacks = 0; chain.sqls = []; chain.failInsert = false;
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {}, commit: async () => {}, release: () => {},
+    rollback: async () => { chain.rollbacks += 1; },
+    execute: async (sql, p = []) => {
+      if (/SELECT row_hash FROM audit_log/.test(sql)) {
+        const last = chain.rows[chain.rows.length - 1];
+        return [last ? [{ row_hash: last.row_hash }] : []];
+      }
+      if (/INSERT INTO audit_log/.test(sql)) {
+        if (chain.failInsert) throw new Error('base caída');
+        chain.sqls.push({ sql, params: p });
+        chain.rows.push({ id: chain.rows.length + 1, user_id: p[0], username: p[1], action: p[2], entity: p[3], entity_id: p[4], outcome: p[5], ip: p[6], detail: p[7], prev_hash: p[8], row_hash: p[9], created_at: p[10] });
+        return [{}];
+      }
+      throw new Error(`SQL de bitácora no soportado: ${sql}`);
+    },
+  });
+  pool.query = async (sql) => {
+    if (/FROM audit_log ORDER BY id/.test(sql)) return [chain.rows.map((r) => ({ ...r }))];
+    throw new Error(`consulta no soportada: ${sql}`);
+  };
+}
+function restaurarBase() { pool.getConnection = pruebaGetConnection; pool.query = pruebaQuery; }
+
+// Misma fórmula que audit.js, escrita aparte para comprobar la cadena sin usar su código.
+const hashEsperado = (prev, r) => nodeCrypto.createHash('sha256').update(JSON.stringify(
+  [prev, r.user_id ?? null, r.action, r.entity, r.entity_id, r.outcome, r.detail, new Date(r.created_at).toISOString()])).digest('hex');
+
+async function conBitacora(fn) {
+  usarAlmacenDeBitacora();
+  try { await fn(); } finally { restaurarBase(); }
+}
+const evento = (n) => ({ user: { id: 2, username: 'analista' }, action: `prueba.${n}`, entity: 'case', entityId: n, outcome: 'ok', ip: '1.2.3.4', detail: `detalle ${n}` });
+
+test('Bitácora: cada registro guarda el hash del anterior y el primero parte de ceros', () => conBitacora(async () => {
+  await audit.record(evento(1)); await audit.record(evento(2)); await audit.record(evento(3));
+  assert.equal(chain.rows.length, 3);
+  assert.equal(chain.rows[0].prev_hash, GENESIS);
+  assert.equal(chain.rows[1].prev_hash, chain.rows[0].row_hash);
+  assert.equal(chain.rows[2].prev_hash, chain.rows[1].row_hash);
+  for (const r of chain.rows) assert.equal(r.row_hash, hashEsperado(r.prev_hash, r));
+}));
+
+test('Bitácora: verifyChain da ok con la cadena intacta, también vacía', () => conBitacora(async () => {
+  assert.deepEqual(await audit.verifyChain(), { ok: true, total: 0, brokenAt: null });
+  for (let i = 1; i <= 4; i++) await audit.record(evento(i));
+  assert.deepEqual(await audit.verifyChain(), { ok: true, total: 4, brokenAt: null });
+}));
+
+test('Bitácora: alterar cualquier campo de un registro rompe la cadena justo ahí', () => conBitacora(async () => {
+  for (let i = 1; i <= 4; i++) await audit.record(evento(i));
+  const cambios = [['outcome', 'denied'], ['detail', 'otra cosa'], ['action', 'otra.accion'], ['user_id', 99], ['entity_id', 77]];
+  for (const [campo, valor] of cambios) {
+    const copia = chain.rows[1][campo];
+    chain.rows[1][campo] = valor;
+    assert.deepEqual(await audit.verifyChain(), { ok: false, total: 4, brokenAt: 2 }, campo);
+    chain.rows[1][campo] = copia;
+  }
+  assert.equal((await audit.verifyChain()).ok, true);
+}));
+
+test('Bitácora: borrar un registro intermedio o cambiar su hash rompe la cadena', () => conBitacora(async () => {
+  for (let i = 1; i <= 4; i++) await audit.record(evento(i));
+  const [quitado] = chain.rows.splice(1, 1);
+  assert.equal(quitado.action, 'prueba.2');
+  assert.deepEqual(await audit.verifyChain(), { ok: false, total: 3, brokenAt: 3 });
+  chain.rows.splice(1, 0, quitado);
+  chain.rows[2].row_hash = 'f'.repeat(64);
+  assert.equal((await audit.verifyChain()).ok, false);
+}));
+
+test('Bitácora: el detalle se recorta a 500 caracteres y los datos viajan como parámetros', () => conBitacora(async () => {
+  const ataque = "'; DROP TABLE audit_log; --";
+  await audit.record({ ...evento(1), detail: ataque + 'x'.repeat(900) });
+  assert.equal(chain.rows[0].detail.length, 500);
+  assert.ok(!chain.sqls[0].sql.includes('DROP TABLE'), 'el SQL no debe contener datos del usuario');
+  assert.ok(chain.sqls[0].params.includes(chain.rows[0].detail));
+  assert.equal((await audit.verifyChain()).ok, true);
+}));
+
+test('Bitácora: si la base falla hace rollback y no tumba la solicitud', () => conBitacora(async () => {
+  chain.failInsert = true;
+  const antes = console.error; console.error = () => {};
+  try { await audit.record(evento(1)); } finally { console.error = antes; }
+  assert.equal(chain.rollbacks, 1);
+  assert.equal(chain.rows.length, 0);
+}));
+
+// ---------- roles: middleware real de Rodrigo + mi servidor de prueba ----------
+const rolesApp = express();
+rolesApp.get('/solo-auditor', authenticate, requireRole('auditor'), (req, res) => res.json({ ok: true, role: req.user.role }));
+rolesApp.get('/cualquier-rol', authenticate, requireRole('analyst', 'auditor'), (req, res) => res.json({ ok: true }));
+let rolesServer; let rolesBase;
+test.before(async () => { rolesServer = rolesApp.listen(0); rolesBase = `http://127.0.0.1:${rolesServer.address().port}`; });
+test.after(() => rolesServer.close());
+const pedir = async (ruta, token) => {
+  const r = await fetch(rolesBase + ruta, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  return { status: r.status, body: await r.json() };
+};
+
+test('Roles: ruta solo para auditor — auditor 200, analista 403 con registro, sin token 401', async () => {
+  assert.equal((await pedir('/solo-auditor')).status, 401);
+  assert.equal((await pedir('/solo-auditor', sign(db.users[0]))).status, 200);
+  const r = await pedir('/solo-auditor', sign(db.users[1]));
+  assert.equal(r.status, 403);
+  assert.deepEqual(r.body, { error: 'Permisos insuficientes' });
+  assert.deepEqual([db.audit.at(-1).action, db.audit.at(-1).outcome, db.audit.at(-1).username], ['access.denied', 'denied', 'analista']);
+  assert.equal((await pedir('/cualquier-rol', sign(db.users[1]))).status, 200);
+});
+
+test('Roles: un analista que firma un token diciendo ser auditor sigue recibiendo 403', async () => {
+  const mentiroso = sign({ id: 2, username: 'analista', role: 'auditor' });
+  assert.equal(jwt.decode(mentiroso).role, 'auditor');
+  assert.equal((await pedir('/solo-auditor', mentiroso)).status, 403);
+});
+
+test('Roles: bajar de rol surte efecto en la siguiente petición, con el mismo token', async () => {
+  const token = sign(db.users[0]);
+  assert.equal((await pedir('/solo-auditor', token)).status, 200);
+  db.users[0].role = 'analyst';
+  assert.equal((await pedir('/solo-auditor', token)).status, 403);
+  db.users[0].active = 0;
+  assert.equal((await pedir('/solo-auditor', token)).status, 401);
+});
+
+test('Roles: un rol desconocido, vacío o con otra capitalización nunca pasa', async () => {
+  for (const role of ['admin', 'AUDITOR', 'Auditor', '', undefined, null]) {
+    const res = mockRes(); let paso = false;
+    await requireRole('auditor')({ user: { id: 9, username: 'x', role }, method: 'GET', originalUrl: '/x', ip: '1.1.1.1' }, res, () => { paso = true; });
+    assert.equal(paso, false, String(role));
+    assert.equal(res.code, 403);
+  }
+});
+
+test('Roles: cambiar la contraseña invalida los tokens anteriores', { todo: 'Rodrigo: sign() debe incluir token_version y authenticate() compararlo con la BD' }, async () => {
+  const viejo = (await login('analista', PASS)).body.token;
+  assert.equal((await call('POST', '/auth/password', { current_password: PASS, new_password: 'Nueva-Contra-456', new_password_confirmation: 'Nueva-Contra-456' }, viejo)).status, 200);
+  assert.equal((await call('GET', '/auth/me', undefined, viejo)).status, 401);
+});
+
+// ---------- archivos privados ----------
+const LIM_ARCHIVOS = { scriptBytes: 100 * 1024, documentBytes: 2 * 1024 * 1024 };
+const carpetaTemporal = () => nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'sa-files-'));
+
+test('Archivos: se guardan con UUID, permisos 0600, carpeta 0700 y sha256', async () => {
+  const dir = nodePath.join(carpetaTemporal(), 'files');
+  const store = createFileStore(dir);
+  const { storedName, sha256, sizeBytes } = await store.save(Buffer.from('print(1)'));
+  assert.match(storedName, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.equal(sizeBytes, 8);
+  assert.equal(sha256, nodeCrypto.createHash('sha256').update('print(1)').digest('hex'));
+  assert.equal(nodeFs.statSync(nodePath.join(dir, storedName)).mode & 0o777, 0o600);
+  assert.equal(nodeFs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal((await store.read(storedName)).toString(), 'print(1)');
+  await store.remove(storedName);
+  assert.equal(nodeFs.existsSync(nodePath.join(dir, storedName)), false);
+});
+
+test('Archivos: un nombre que no es UUID (path traversal) se rechaza y dos guardados nunca coinciden', async () => {
+  const store = createFileStore(carpetaTemporal());
+  for (const malo of ['../etc/passwd', '/etc/passwd', 'a', '', 'x'.repeat(36)]) await assert.rejects(() => store.read(malo), /inválido/);
+  const a = await store.save(Buffer.from('a')); const b = await store.save(Buffer.from('a'));
+  assert.notEqual(a.storedName, b.storedName);
+});
+
+test('Archivos: validación de scripts (extensión, vacío, tamaño, binario, UTF-8)', () => {
+  const ok = { originalname: 'sol.py', buffer: Buffer.from('print(1)\n') };
+  assert.equal(checkFile('script', ok, LIM_ARCHIVOS), null);
+  assert.match(checkFile('script', { ...ok, originalname: 'sol.sh' }, LIM_ARCHIVOS), /debe ser \.py/);
+  assert.match(checkFile('script', { ...ok, originalname: 'sol.py.exe' }, LIM_ARCHIVOS), /debe ser/);
+  assert.match(checkFile('script', { ...ok, buffer: Buffer.alloc(0) }, LIM_ARCHIVOS), /vacío/);
+  assert.match(checkFile('script', { ...ok, buffer: Buffer.alloc(100 * 1024 + 1, 97) }, LIM_ARCHIVOS), /máximo/);
+  assert.match(checkFile('script', { ...ok, buffer: Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1]) }, LIM_ARCHIVOS), /no es texto/);
+  assert.match(checkFile('script', { ...ok, buffer: Buffer.from([0xff, 0xfe, 0x41]) }, LIM_ARCHIVOS), /UTF-8/);
+  assert.match(checkFile('script', { originalname: 'a.py' }, LIM_ARCHIVOS), /no es válido/);
+});
+
+test('Archivos: validación de documentos (firma PDF, texto, tamaño) y limpieza de nombres', () => {
+  assert.equal(checkFile('document', { originalname: 'a.pdf', buffer: Buffer.from('%PDF-1.7\n...') }, LIM_ARCHIVOS), null);
+  assert.match(checkFile('document', { originalname: 'a.pdf', buffer: Buffer.from('MZ....') }, LIM_ARCHIVOS), /PDF válido/);
+  assert.equal(checkFile('document', { originalname: 'a.txt', buffer: Buffer.from('hola') }, LIM_ARCHIVOS), null);
+  assert.match(checkFile('document', { originalname: 'a.exe', buffer: Buffer.from('hola') }, LIM_ARCHIVOS), /debe ser/);
+  assert.match(checkFile('document', { originalname: 'a.txt', buffer: Buffer.alloc(2 * 1024 * 1024 + 1, 97) }, LIM_ARCHIVOS), /máximo/);
+  assert.match(checkFile('nada', { originalname: 'a.txt', buffer: Buffer.from('x') }, LIM_ARCHIVOS), /desconocido/);
+  assert.equal(cleanName('../../etc/passwd'), 'passwd');
+  assert.equal(cleanName('C:\\x\\sol.py'), 'sol.py');
+  assert.equal(cleanName('a<b>.py'), 'a_b_.py');
+  assert.equal(cleanName(''), 'archivo');
+  assert.equal(cleanName('x'.repeat(300)).length, 120);
+});
+
+// ---------- cola BullMQ (necesita redis-server o valkey-server; si no hay, se omite) ----------
+const servidorRedis = ['redis-server', 'valkey-server'].find((b) => spawnSync(b, ['--version']).status === 0);
+
+test('Cola: no duplica intentos, limita por usuario y el worker respeta la concurrencia', { skip: !servidorRedis && 'no hay redis-server ni valkey-server instalado' }, async () => {
+  const puerto = 20000 + Math.floor(Math.random() * 20000);
+  const proceso = spawnProc(servidorRedis, ['--port', String(puerto), '--save', '', '--appendonly', 'no'], { stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 800));
+  const conexion = { host: '127.0.0.1', port: puerto };
+  const cola = createQueue({ redis: conexion, maxPendingPerUser: 3 });
+  try {
+    await cola.enqueue(1, 7); await cola.enqueue(1, 7);             // el duplicado no cuenta
+    await cola.enqueue(2, 7); await cola.enqueue(3, 7);
+    assert.equal(await cola.pendingCount(7), 3);
+    await assert.rejects(() => cola.enqueue(4, 7), (e) => e.code === 'TOO_MANY_PENDING');
+    await cola.enqueue(5, 8);                                       // otro usuario sigue pudiendo
+    assert.equal(await cola.pendingCount(8), 1);
+
+    let activos = 0; let maximo = 0; const hechos = [];
+    const worker = createWorker(async (job) => {
+      activos += 1; maximo = Math.max(maximo, activos);
+      await new Promise((r) => setTimeout(r, 150));
+      activos -= 1; hechos.push(job.data.submissionId);
+    }, { redis: conexion, concurrency: 2, limiter: { max: 100, duration: 1000 } });
+    await new Promise((resolve) => { const t = setInterval(() => { if (hechos.length >= 4) { clearInterval(t); resolve(); } }, 50); });
+    await worker.close();
+    assert.deepEqual(hechos.sort(), [1, 2, 3, 5]);
+    assert.ok(maximo <= 2, `concurrencia ${maximo}`);
+    assert.equal(await cola.pendingCount(7), 0);
+    await cola.enqueue(6, 7);                                       // ya hay cupo otra vez
+  } finally { await cola.close(); proceso.kill(); }
+});
