@@ -28,18 +28,101 @@ def drop_privileges():
     os.setuid(UID)
 
 
+def sandbox_limits():
+    """Límites del proceso del analista: archivos, procesos, descriptores y volcados de memoria."""
+    import resource
+    resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_OUT * 4, MAX_OUT * 4))
+    resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))      # contra bombas de procesos
+    resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
+def sandbox_preexec():
+    sandbox_limits()
+    drop_privileges()
+
+
+def mount_info():
+    """Devuelve {punto_de_montaje: tipo_de_sistema_de_archivos} leyendo /proc/self/mountinfo."""
+    mounts = {}
+    with open("/proc/self/mountinfo") as fh:
+        for line in fh:
+            left, _, right = line.partition(" - ")
+            fields = left.split()
+            if len(fields) > 4 and right.split():
+                mounts[fields[4].replace("\\040", " ")] = right.split()[0]
+    return mounts
+
+
+def check_environment():
+    """El harness solo corre en el entorno para el que fue diseñado. Devuelve la lista de problemas."""
+    problems = []
+    if not os.statvfs("/").f_flag & os.ST_RDONLY:
+        problems.append("la raíz del contenedor no es de solo lectura")
+    mounts = mount_info()
+    for path in (JOB.rsplit("/", 1)[0], TARGET):
+        if mounts.get(path) != "tmpfs":
+            problems.append(f"{path} debe ser un tmpfs")
+    try:
+        nets = [n for n in os.listdir("/sys/class/net") if n != "lo"]
+    except OSError:
+        nets = []
+    if nets:
+        problems.append("el contenedor tiene red (" + ", ".join(sorted(nets)) + ")")
+    return problems
+
+
+def lock_verifiers():
+    """Los verificadores del Auditor quedan de root, sin permisos para nadie más; si no, se aborta."""
+    os.chown(JOB, 0, 0)
+    os.chmod(JOB, 0o700)
+    for name in os.listdir(JOB):
+        path = os.path.join(JOB, name)
+        os.chown(path, 0, 0)
+        os.chmod(path, 0o600)
+    bad = [p for p in [JOB] + [os.path.join(JOB, n) for n in os.listdir(JOB)]
+           if os.stat(p).st_uid != 0 or os.stat(p).st_mode & 0o077]
+    if bad:
+        raise RuntimeError("verificadores accesibles")
+
+
+def reap_orphans():
+    """Si el harness es el proceso 1 del contenedor, recoge los procesos huérfanos ya terminados.
+
+    Los zombis cuentan contra el límite de procesos del contenedor: sin esto, una bomba de procesos
+    podría dejar sin cupo a las etapas siguientes.
+    """
+    try:
+        while os.waitpid(-1, os.WNOHANG)[0]:
+            pass
+    except ChildProcessError:
+        pass
+
+
 def kill_sandbox_processes():
-    """Elimina cualquier proceso residual del analista antes de verificar el estado final."""
-    for entry in os.listdir("/proc"):
-        if not entry.isdigit():
-            continue
-        try:
-            with open(f"/proc/{entry}/status") as fh:
-                uid_line = next(line for line in fh if line.startswith("Uid:"))
-            if int(uid_line.split()[1]) == UID:
-                os.kill(int(entry), 9)
-        except (OSError, StopIteration, ValueError):
-            continue
+    """Elimina cualquier proceso residual del analista antes de verificar el estado final.
+
+    Repite hasta que no quede ninguno: una bomba de procesos sigue creando hijos mientras se les mata.
+    """
+    for _ in range(50):
+        found = False
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            try:
+                with open(f"/proc/{entry}/status") as fh:
+                    status = fh.read()
+                uid = int(next(l for l in status.splitlines() if l.startswith("Uid:")).split()[1])
+                zombie = "\nState:\tZ" in status
+                if uid == UID and not zombie:
+                    os.kill(int(entry), 9)
+                    found = True
+            except (OSError, StopIteration, ValueError):
+                continue
+        reap_orphans()
+        if not found:
+            return
+        time.sleep(0.05)
 
 
 def reset_target():
@@ -60,8 +143,7 @@ def run(cmd, timeout, stdin_path=None, stdout_path=None, user=False, env=None, c
         proc = subprocess.Popen(
             cmd, stdin=stdin, stdout=out, stderr=errf, cwd=cwd or (TARGET if user else "/work"),
             env=env or ENV_ROOT, start_new_session=True,
-            preexec_fn=(lambda: (drop_privileges(), __import__("resource").setrlimit(
-                __import__("resource").RLIMIT_FSIZE, (MAX_OUT * 4, MAX_OUT * 4)))) if user else None,
+            preexec_fn=sandbox_preexec if user else None,
         )
         try:
             return proc.wait(timeout=timeout), False
@@ -96,6 +178,11 @@ def normalize(text):
 
 def main():
     started = time.monotonic()
+    problems = check_environment()
+    if problems:
+        print("@@RESULT@@" + json.dumps({"status": "failed", "stages": [],
+              "failure_reason": "Ejecutor mal configurado (contactar al Auditor): " + "; ".join(problems)}), flush=True)
+        return
     os.makedirs(JOB, mode=0o700, exist_ok=True)
     os.makedirs(SOL, mode=0o755, exist_ok=True)
     with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as archive:
@@ -103,7 +190,7 @@ def main():
     shutil.move(f"{JOB}/solution", f"{SOL}/solution")
     os.chown(f"{SOL}/solution", 0, GID)
     os.chmod(f"{SOL}/solution", 0o440)  # legible solo por root y el grupo sandbox
-    os.chmod(JOB, 0o700)
+    lock_verifiers()
     cfg = json.load(open(f"{JOB}/config.json"))
     timeout = int(cfg["timeout"])
     os.chown(TARGET, UID, GID)

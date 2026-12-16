@@ -7,6 +7,6 @@ case "$SOLUTION_LANG" in
   *)      set -- bash /work/sol/solution ;;
 esac
 exec timeout -s KILL "${SOLUTION_TIMEOUT:-10}" \
-  prlimit --fsize=262144 --core=0 \
+  prlimit --fsize=262144 --core=0 --nproc=64 --nofile=256 \
   setpriv --reuid=20001 --regid=20001 --clear-groups --bounding-set=-all --inh-caps=-all --no-new-privs \
   env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp LANG=C.UTF-8 "$@"
