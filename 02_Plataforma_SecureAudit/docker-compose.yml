@@ -31,6 +31,15 @@ services:
     # Solo recibe lo que necesita: NO se le pasa el .env completo (tiene contraseñas y el secreto JWT).
     environment:
       API_URL: http://api:3000
+      # Laravel no usa base de datos propia (habla con la API): sesión y caché van a archivos.
+      APP_KEY: ${APP_KEY:?Define APP_KEY en .env (corre ./automatizacion/setup.sh)}
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: https://localhost
+      APP_LOCALE: es
+      SESSION_DRIVER: file
+      SESSION_SECURE_COOKIE: "true"
+      CACHE_STORE: file
     depends_on:
       api:
         condition: service_healthy

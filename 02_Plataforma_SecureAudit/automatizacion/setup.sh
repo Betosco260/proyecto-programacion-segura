@@ -22,6 +22,7 @@ agregar MARIADB_DATABASE secureaudit
 agregar SA_APP_PASSWORD "$(openssl rand -hex 24)"          # usuario de la API con mínimos privilegios (sa_app)
 agregar REDIS_PASSWORD "$(openssl rand -hex 24)"           # cola de evaluaciones: solo servicios internos
 agregar JWT_SECRET "$(openssl rand -hex 32)"               # firma de los JWT (mínimo 32 caracteres)
+agregar APP_KEY "base64:$(openssl rand -base64 32)"       # llave de cifrado de Laravel (sesiones y cookies del portal)
 agregar SEED_AUDITOR_PASSWORD "$(openssl rand -hex 12)"    # usuario de demostración: auditor
 agregar SEED_ANALYST_PASSWORD "$(openssl rand -hex 12)"    # usuarios de demostración: analista1 y analista2
 
