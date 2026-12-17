@@ -511,7 +511,8 @@ test('Archivos: un nombre que no es UUID (path traversal) se rechaza y dos guard
 test('Archivos: validación de scripts (extensión, vacío, tamaño, binario, UTF-8)', () => {
   const ok = { originalname: 'sol.py', buffer: Buffer.from('print(1)\n') };
   assert.equal(checkFile('script', ok, LIM_ARCHIVOS), null);
-  assert.match(checkFile('script', { ...ok, originalname: 'sol.sh' }, LIM_ARCHIVOS), /debe ser \.py/);
+  assert.equal(checkFile('script', { ...ok, originalname: 'sol.sh', buffer: Buffer.from('echo hola\n') }, LIM_ARCHIVOS), null); // Bash también se acepta
+  assert.match(checkFile('script', { ...ok, originalname: 'sol.exe' }, LIM_ARCHIVOS), /debe ser \.py, \.sh/);
   assert.match(checkFile('script', { ...ok, originalname: 'sol.py.exe' }, LIM_ARCHIVOS), /debe ser/);
   assert.match(checkFile('script', { ...ok, buffer: Buffer.alloc(0) }, LIM_ARCHIVOS), /vacío/);
   assert.match(checkFile('script', { ...ok, buffer: Buffer.alloc(100 * 1024 + 1, 97) }, LIM_ARCHIVOS), /máximo/);
@@ -524,6 +525,8 @@ test('Archivos: validación de documentos (firma PDF, texto, tamaño) y limpieza
   assert.equal(checkFile('document', { originalname: 'a.pdf', buffer: Buffer.from('%PDF-1.7\n...') }, LIM_ARCHIVOS), null);
   assert.match(checkFile('document', { originalname: 'a.pdf', buffer: Buffer.from('MZ....') }, LIM_ARCHIVOS), /PDF válido/);
   assert.equal(checkFile('document', { originalname: 'a.txt', buffer: Buffer.from('hola') }, LIM_ARCHIVOS), null);
+  assert.equal(checkFile('document', { originalname: 'a.docx', buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0]) }, LIM_ARCHIVOS), null); // DOCX con firma de zip
+  assert.match(checkFile('document', { originalname: 'a.docx', buffer: Buffer.from('no soy zip') }, LIM_ARCHIVOS), /DOCX válido/);
   assert.match(checkFile('document', { originalname: 'a.exe', buffer: Buffer.from('hola') }, LIM_ARCHIVOS), /debe ser/);
   assert.match(checkFile('document', { originalname: 'a.txt', buffer: Buffer.alloc(2 * 1024 * 1024 + 1, 97) }, LIM_ARCHIVOS), /máximo/);
   assert.match(checkFile('nada', { originalname: 'a.txt', buffer: Buffer.from('x') }, LIM_ARCHIVOS), /desconocido/);

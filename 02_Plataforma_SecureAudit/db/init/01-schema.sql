@@ -64,20 +64,24 @@ CREATE TABLE IF NOT EXISTS files (                     -- Archivos subidos por l
   FOREIGN KEY (owner_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS submissions (               -- Intentos de solución de un analista para un caso
-  id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  case_id          INT UNSIGNED NOT NULL,
-  user_id          INT UNSIGNED NOT NULL,
-  script_file_id   INT UNSIGNED NOT NULL,
-  document_file_id INT UNSIGNED NULL,
-  status           ENUM('queued','running','done','failed') NOT NULL DEFAULT 'queued',
-  score            DECIMAL(5,2) NULL,
-  report           TEXT NULL,
-  created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_submissions_user (user_id), INDEX idx_submissions_case (case_id),
-  FOREIGN KEY (case_id)          REFERENCES cases(id),
-  FOREIGN KEY (user_id)          REFERENCES users(id),
-  FOREIGN KEY (script_file_id)   REFERENCES files(id),
-  FOREIGN KEY (document_file_id) REFERENCES files(id)
+CREATE TABLE IF NOT EXISTS submissions (               -- 1.13 Intentos de solución de un analista para un caso
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  case_id         INT UNSIGNED NOT NULL,
+  user_id         INT UNSIGNED NOT NULL,
+  script_file_id  INT UNSIGNED NOT NULL,
+  doc_file_id     INT UNSIGNED NULL,
+  status          ENUM('queued','running','approved','failed') NOT NULL DEFAULT 'queued',
+  failure_reason  VARCHAR(255) NULL,
+  static_findings JSON NULL,                           -- 1.5 evaluación estática (patrones y ShellCheck)
+  stages          JSON NULL,                           -- resultado por etapa: salida, sanitización y estado final
+  exit_code       INT NULL,
+  duration_ms     INT UNSIGNED NULL,
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  started_at      DATETIME NULL,
+  finished_at     DATETIME NULL,
+  INDEX idx_submissions_user (user_id, created_at), INDEX idx_submissions_case (case_id), INDEX idx_submissions_status (status),
+  FOREIGN KEY (case_id)        REFERENCES cases(id),
+  FOREIGN KEY (user_id)        REFERENCES users(id),
+  FOREIGN KEY (script_file_id) REFERENCES files(id),
+  FOREIGN KEY (doc_file_id)    REFERENCES files(id)
 ) ENGINE=InnoDB;

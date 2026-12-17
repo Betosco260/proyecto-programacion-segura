@@ -15,6 +15,8 @@ app.get('/health', async (_req, res) => {
 });
 
 app.use('/cases', require('./routes/cases'));
+app.use('/submissions', require('./routes/submissions'));
+app.use('/console', require('./routes/console'));
 app.use('/users', require('./routes/users'));
 app.use('/audit', require('./routes/audit'));
 app.use('/auth', require('./routes/auth'));
