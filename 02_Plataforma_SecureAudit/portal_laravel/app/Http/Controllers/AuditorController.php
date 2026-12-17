@@ -22,6 +22,15 @@ class AuditorController extends Controller
 
     public function __construct(private ApiClient $api) {}
 
+    public function console()
+    {
+        $stats = $this->api->get('/console/stats');
+        $recent = $this->api->get('/submissions');
+        abort_unless($stats->ok() && $recent->ok(), 502, 'No fue posible consultar la consola');
+
+        return view('auditor.console', ['stats' => $stats->data, 'recent' => array_slice($recent->data, 0, 15)]);
+    }
+
     public function cases()
     {
         $result = $this->api->get('/cases');
