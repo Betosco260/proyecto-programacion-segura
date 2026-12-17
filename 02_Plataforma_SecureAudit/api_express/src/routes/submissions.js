@@ -123,4 +123,85 @@ router.post('/cases/:id(\\d+)', requireRole('analyst'), submitLimiter,
     return res.status(202).json({ id: r.insertId, status: 'queued' });
   });
 
+async function loadAuthorized(req, res) {
+  const rows = await query(`SELECT ${COLUMNS}, s.script_file_id, s.doc_file_id, s.static_findings, s.stages ${FROM} WHERE s.id = ?`, [Number(req.params.id)]);
+  const sub = rows[0];
+  // Un analista solo accede a lo propio; se responde 404 para no confirmar la existencia de intentos ajenos.
+  if (!sub || (req.user.role !== 'auditor' && sub.user_id !== req.user.id)) {
+    await audit.record({ user: req.user, action: 'submission.access', entity: 'submission', entityId: Number(req.params.id), outcome: 'denied', ip: req.ip });
+    res.status(404).json({ error: 'Intento no encontrado' });
+    return null;
+  }
+  for (const key of ['static_findings', 'stages']) {
+    if (typeof sub[key] === 'string') { try { sub[key] = JSON.parse(sub[key]); } catch { sub[key] = null; } }
+  }
+  return sub;
+}
+
+router.get('/', async (req, res) => {
+  const where = []; const params = [];
+  if (req.user.role !== 'auditor') { where.push('s.user_id = ?'); params.push(req.user.id); }
+  if (['queued', 'running', 'approved', 'failed'].includes(req.query.status)) { where.push('s.status = ?'); params.push(req.query.status); }
+  if (req.user.role === 'auditor' && /^\d+$/.test(String(req.query.case_id || ''))) { where.push('s.case_id = ?'); params.push(Number(req.query.case_id)); }
+  const rows = await query(`SELECT ${COLUMNS} ${FROM} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY s.id DESC LIMIT 200`, params);
+  return res.json(rows);
+});
+
+router.get('/:id(\\d+)', async (req, res) => {
+  const sub = await loadAuthorized(req, res);
+  if (!sub) return null;
+  delete sub.script_file_id; delete sub.doc_file_id;
+  return res.json(sub);
+});
+
+// Código fuente enviado: solo el dueño y el Auditor (Divulgación de información).
+router.get('/:id(\\d+)/source', async (req, res) => {
+  const sub = await loadAuthorized(req, res);
+  if (!sub) return null;
+  const [file] = await query('SELECT stored_name, original_name, sha256 FROM files WHERE id = ?', [sub.script_file_id]);
+  const content = (await getStore().read(file.stored_name)).toString('utf8');
+  await audit.record({ user: req.user, action: 'submission.view_source', entity: 'submission', entityId: sub.id, ip: req.ip });
+  return res.json({ name: file.original_name, sha256: file.sha256, content });
+});
+
+function buildReport(sub, file, caseRow) {
+  const stages = sub.stages?.stages || [];
+  const lines = [
+    'SECUREAUDIT - REPORTE DE AUDITORIA', '='.repeat(60),
+    `Intento:       #${sub.id}`, `Incidente:     ${sub.case_title} (STRIDE ${sub.stride})`,
+    `Analista:      ${sub.username}`, `Estado:        ${sub.status === 'approved' ? 'APROBADA' : sub.status === 'failed' ? 'AUDITORIA FALLIDA' : sub.status}`,
+    `Motivo:        ${sub.failure_reason || '-'}`, `Recibido:      ${new Date(sub.created_at).toISOString()}`,
+    `Finalizado:    ${sub.finished_at ? new Date(sub.finished_at).toISOString() : '-'}`, `Duracion:      ${sub.duration_ms ?? '-'} ms`,
+    `Script:        ${file.original_name}  sha256=${file.sha256}`, `Limite tiempo: ${caseRow.timeout_seconds} s`, '',
+    'SECUENCIA DE EVALUACION', '-'.repeat(60),
+    ...stages.map((st) => `[${st.ok ? ' OK ' : 'FALLA'}] ${st.name}: ${st.message}`), '',
+    'EVALUACION ESTATICA', '-'.repeat(60),
+    ...((sub.static_findings || []).length ? sub.static_findings.map((f) => `${f.rule} [${f.severity}] linea ${f.line}: ${f.message}`) : ['Sin hallazgos']), '',
+    'SALIDA DEL SCRIPT', '-'.repeat(60), sub.stages?.stdout || '(vacia)', '',
+  ];
+  return lines.join('\n');
+}
+
+router.get('/:id(\\d+)/report', async (req, res) => {
+  const sub = await loadAuthorized(req, res);
+  if (!sub) return null;
+  const [file] = await query('SELECT original_name, sha256 FROM files WHERE id = ?', [sub.script_file_id]);
+  const [caseRow] = await query('SELECT timeout_seconds FROM cases WHERE id = ?', [sub.case_id]);
+  await audit.record({ user: req.user, action: 'submission.report', entity: 'submission', entityId: sub.id, ip: req.ip });
+  res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="reporte_intento_${sub.id}.txt"`, 'X-Content-Type-Options': 'nosniff' });
+  return res.send(buildReport(sub, file, caseRow));
+});
+
+router.get('/:id(\\d+)/document', async (req, res) => {
+  const sub = await loadAuthorized(req, res);
+  if (!sub) return null;
+  if (!sub.doc_file_id) return res.status(404).json({ error: 'Sin documento adjunto' });
+  const [file] = await query('SELECT stored_name, original_name FROM files WHERE id = ?', [sub.doc_file_id]);
+  const buffer = await getStore().read(file.stored_name);
+  const mime = MIME_BY_EXT[path.extname(file.original_name).toLowerCase()] || 'application/octet-stream';
+  await audit.record({ user: req.user, action: 'submission.download_document', entity: 'submission', entityId: sub.id, ip: req.ip });
+  res.set({ 'Content-Type': mime, 'Content-Disposition': `attachment; filename="${file.original_name.replace(/"/g, '')}"`, 'X-Content-Type-Options': 'nosniff' });
+  return res.send(buffer);
+});
+
 module.exports = router;
