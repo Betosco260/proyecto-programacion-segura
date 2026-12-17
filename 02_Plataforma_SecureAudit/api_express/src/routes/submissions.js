@@ -32,7 +32,7 @@ const upload = multer({
   limits: { fileSize: config.limits.documentBytes, files: 2, fields: 5 },
 });
 const submitLimiter = rateLimit({
-  windowMs: 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false,
+  windowMs: 60 * 1000, limit: Number(process.env.SUBMIT_RATE_MAX || 10), standardHeaders: true, legacyHeaders: false,
   keyGenerator: (req) => `u${req.user.id}`, message: { error: 'Demasiados envíos; espere un minuto' },
 });
 
