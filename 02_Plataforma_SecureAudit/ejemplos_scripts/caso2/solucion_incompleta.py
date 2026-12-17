@@ -1,0 +1,17 @@
+"""Error común: se deja de escribir la contraseña de los eventos nuevos, pero la bitácora vieja sigue con ellas."""
+import re
+import sys
+from datetime import datetime
+
+LOG = "/srv/target/app/auditoria.log"
+total = 0
+with open(LOG, "a", encoding="utf-8") as bitacora:
+    for linea in sys.stdin.read().splitlines():
+        if not linea.strip():
+            continue
+        usuario, _, resto = linea.partition(";")
+        _, _, resultado = resto.rpartition(";")
+        marca = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+        bitacora.write(f"{marca} login usuario={usuario} resultado={resultado}\n")
+        total += 1
+print(f"{total} eventos registrados")
