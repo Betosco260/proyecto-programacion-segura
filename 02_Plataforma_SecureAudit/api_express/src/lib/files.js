@@ -12,8 +12,8 @@ const crypto = require('node:crypto');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const RULES = {
-  script: { exts: ['.py'], limit: 'scriptBytes' },
-  document: { exts: ['.pdf', '.txt', '.md'], limit: 'documentBytes' },
+  script: { exts: ['.py', '.sh'], limit: 'scriptBytes' },   // Python o Bash, según el lenguaje del caso
+  document: { exts: ['.pdf', '.docx', '.txt', '.md'], limit: 'documentBytes' },
 };
 
 function defaultLimits() {
@@ -42,6 +42,11 @@ function checkFile(kind, file, limits = defaultLimits()) {
   if (ext === '.pdf') {
     // Firma de un PDF: empieza con %PDF-
     if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') return 'El documento no es un PDF válido';
+    return null;
+  }
+  if (ext === '.docx') {
+    // Un .docx es un zip: empieza con PK\x03\x04
+    if (!(buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04)) return 'El documento no es un DOCX válido';
     return null;
   }
   // Scripts y documentos de texto: sin bytes nulos (binario) y UTF-8 válido.
