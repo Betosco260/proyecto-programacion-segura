@@ -12,7 +12,7 @@ const crypto = require('node:crypto');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const RULES = {
-  script: { exts: ['.py'], limit: 'scriptBytes' },
+  script: { exts: ['.py', '.sh'], limit: 'scriptBytes' },   // Python o Bash, según el lenguaje del caso
   document: { exts: ['.pdf', '.txt', '.md'], limit: 'documentBytes' },
 };
 
