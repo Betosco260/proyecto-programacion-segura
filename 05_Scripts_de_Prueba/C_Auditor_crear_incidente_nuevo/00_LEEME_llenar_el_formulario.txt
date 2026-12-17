@@ -1,0 +1,23 @@
+INCIDENTE NUEVO PARA PROBAR COMO AUDITOR
+Entra como auditor -> Incidentes -> "+ Nuevo incidente" y llena el formulario copiando
+el contenido de cada archivo de esta carpeta (abrelo, selecciona todo, copia y pega):
+
+  Titulo ................... Contrasena por defecto en archivo de configuracion (Suplantacion)
+  STRIDE ................... S
+  Lenguaje ................. bash
+  Descripcion de la amenaza  -> archivo 01_descripcion.txt
+  Script de inicializacion . -> archivo 02_script_inicializacion.sh
+  Verificacion estado final  -> archivo 03_verificacion_estado_final.sh
+  Verificacion sanitizacion  -> archivo 04_verificacion_sanitizacion.sh
+  Entradas de validacion ... -> archivo 05_entradas_de_validacion.txt
+  Salida esperada .......... -> archivo 06_salida_esperada.txt
+  Tiempo limite ............ 10
+  Publicado ................ marcado
+
+Pulsa "Guardar incidente". Debe salir "Incidente publicado" y aparecer en la lista.
+Luego entra como analista (analista1) y resuelve este incidente con los scripts de la
+carpeta D_Analista_resolver_incidente_nuevo.
+
+Cumple: PF "Gestion de Incidentes y Requerimientos STRIDE: el Auditor publica casos cargando
+la descripcion de la amenaza, los scripts de verificacion y las salidas esperadas"
+y PF "Descripcion: los cinco elementos de cada auditoria".
