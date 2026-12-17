@@ -20,7 +20,7 @@ const router = express.Router();
 router.use(authenticate);
 
 const LANGUAGE_BY_EXT = { '.py': 'python', '.sh': 'bash' };
-const MIME_BY_EXT = { '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' };
+const MIME_BY_EXT = { '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' };
 
 // Carga perezosa: así las pruebas pueden sustituir la cola y el almacén sin abrir Redis ni escribir en disco.
 let store; let queue;

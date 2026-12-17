@@ -525,6 +525,8 @@ test('Archivos: validación de documentos (firma PDF, texto, tamaño) y limpieza
   assert.equal(checkFile('document', { originalname: 'a.pdf', buffer: Buffer.from('%PDF-1.7\n...') }, LIM_ARCHIVOS), null);
   assert.match(checkFile('document', { originalname: 'a.pdf', buffer: Buffer.from('MZ....') }, LIM_ARCHIVOS), /PDF válido/);
   assert.equal(checkFile('document', { originalname: 'a.txt', buffer: Buffer.from('hola') }, LIM_ARCHIVOS), null);
+  assert.equal(checkFile('document', { originalname: 'a.docx', buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0]) }, LIM_ARCHIVOS), null); // DOCX con firma de zip
+  assert.match(checkFile('document', { originalname: 'a.docx', buffer: Buffer.from('no soy zip') }, LIM_ARCHIVOS), /DOCX válido/);
   assert.match(checkFile('document', { originalname: 'a.exe', buffer: Buffer.from('hola') }, LIM_ARCHIVOS), /debe ser/);
   assert.match(checkFile('document', { originalname: 'a.txt', buffer: Buffer.alloc(2 * 1024 * 1024 + 1, 97) }, LIM_ARCHIVOS), /máximo/);
   assert.match(checkFile('nada', { originalname: 'a.txt', buffer: Buffer.from('x') }, LIM_ARCHIVOS), /desconocido/);
