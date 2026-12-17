@@ -1,0 +1,2 @@
+Análisis: el archivo app.conf expone credenciales con permisos 0777 (STRIDE: Elevación de privilegios).
+Remediación: chmod 640 tratando la ruta como dato.

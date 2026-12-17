@@ -1,0 +1,14 @@
+Estos archivos deben ser RECHAZADOS por la pagina. Subelos en el incidente 1 como "script"
+(el 06 y el 05 se suben como "documento" junto con 1A_CORRECTA_se_aprueba.sh como script).
+
+01 .php                      -> "El script debe ser .sh o .py"
+02 .sh.php                   -> rechazado (extension real .php)
+03 binario disfrazado de .sh -> "El script debe ser texto UTF-8 valido"
+04 mas de 100 KB             -> rechazado por tamano
+05 documento mas de 2 MB     -> rechazado por tamano (subir como DOCUMENTO)
+06 pdf falso                 -> "El contenido del documento no corresponde a su extension" (subir como DOCUMENTO)
+07 script vacio              -> "El script esta vacio"
+08 .exe                      -> rechazado
+
+Cumple: PF "el backend debe estar completamente protegido para evitar que un archivo subido
+ejecute comandos arbitrarios" y Plan diap. 8 "Entradas y archivos validados; almacenamiento no publico".

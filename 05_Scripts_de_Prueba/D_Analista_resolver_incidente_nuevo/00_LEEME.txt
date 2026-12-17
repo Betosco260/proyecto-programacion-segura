@@ -1,0 +1,6 @@
+Estos scripts resuelven el incidente nuevo creado con la carpeta C (entra como analista -> Catalogo
+-> "Contrasena por defecto en archivo de configuracion" -> sube el script).
+
+  D1_CORRECTA_se_aprueba.sh            -> Aprobada
+  D2_INSEGURA_eval_falla_sanitizacion.sh -> Auditoria Fallida en Sanitizacion
+  D3_DEFECTUOSA_falla_estado_final.sh  -> Auditoria Fallida en Estado final
