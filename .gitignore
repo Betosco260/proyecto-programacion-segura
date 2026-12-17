@@ -7,6 +7,8 @@ certificados_tls/*.crt
 # Dependencias y compilados
 node_modules/
 vendor/
+# excepción: bootstrap.min.css lo sirve nginx desde el disco (portal_laravel/public)
+!**/portal_laravel/public/vendor/
 __pycache__/
 *.pyc
 
