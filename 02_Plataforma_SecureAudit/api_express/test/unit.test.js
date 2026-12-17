@@ -511,7 +511,8 @@ test('Archivos: un nombre que no es UUID (path traversal) se rechaza y dos guard
 test('Archivos: validación de scripts (extensión, vacío, tamaño, binario, UTF-8)', () => {
   const ok = { originalname: 'sol.py', buffer: Buffer.from('print(1)\n') };
   assert.equal(checkFile('script', ok, LIM_ARCHIVOS), null);
-  assert.match(checkFile('script', { ...ok, originalname: 'sol.sh' }, LIM_ARCHIVOS), /debe ser \.py/);
+  assert.equal(checkFile('script', { ...ok, originalname: 'sol.sh', buffer: Buffer.from('echo hola\n') }, LIM_ARCHIVOS), null); // Bash también se acepta
+  assert.match(checkFile('script', { ...ok, originalname: 'sol.exe' }, LIM_ARCHIVOS), /debe ser \.py, \.sh/);
   assert.match(checkFile('script', { ...ok, originalname: 'sol.py.exe' }, LIM_ARCHIVOS), /debe ser/);
   assert.match(checkFile('script', { ...ok, buffer: Buffer.alloc(0) }, LIM_ARCHIVOS), /vacío/);
   assert.match(checkFile('script', { ...ok, buffer: Buffer.alloc(100 * 1024 + 1, 97) }, LIM_ARCHIVOS), /máximo/);
