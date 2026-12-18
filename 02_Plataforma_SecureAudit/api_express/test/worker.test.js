@@ -1,0 +1,71 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { makeProcessor } = require('../src/worker');
+
+const job = { data: { submissionId: 12, userId: 7 } };
+function fixture(status, output, acquired = 1) {
+  const calls = { reads: 0, runs: 0, released: false, records: 0 };
+  const conn = {
+    async execute(sql, params) {
+      if (sql.includes('GET_LOCK')) return [[{ acquired }]];
+      if (sql.includes('RELEASE_LOCK')) return [[]];
+      assert.doesNotMatch(sql, /static_findings/);
+      assert.deepEqual(params.slice(-2), [12, 7]);
+      if (sql.startsWith('SELECT')) return [status ? [{ status, stored_name: 'key', language: 'bash', timeout_seconds: 10 }] : []];
+      if (sql.includes('finished_at')) {
+        calls.saved = params;
+        status = params[0];
+      } else status = 'running';
+      return [{ affectedRows: 1 }];
+    },
+    release() { calls.released = true; },
+  };
+  calls.process = makeProcessor({
+    pool: { getConnection: async () => conn },
+    store: { async read(key) { calls.reads++; assert.equal(key, 'key'); return Buffer.from('echo hola'); } },
+    async runAudit(files) {
+      calls.runs++;
+      calls.solution = files.solution.toString();
+      return output;
+    },
+    async record() { calls.records++; },
+  });
+  return calls;
+}
+
+for (const status of ['approved', 'failed']) {
+  test('omite un envío ya cerrado como ' + status, async () => {
+    const f = fixture(status);
+    assert.equal(await f.process(job), status);
+    assert.equal(f.reads + f.runs + f.records, 0);
+    assert.ok(f.released);
+  });
+}
+test('guarda el resultado una sola vez y conserva los ceros', async () => {
+  const f = fixture('queued', { exitCode: 0, stdout: '@@RESULT@@{"status":"approved","stages":[],"exit_code":0,"duration_ms":0}' });
+  await f.process(job);
+  await f.process(job);
+  assert.equal(f.solution, 'echo hola');
+  assert.deepEqual(f.saved.slice(3), [0, 0, 12, 7]);
+  assert.equal(f.saved[0], 'approved');
+  assert.equal(f.records, 1);
+  assert.equal(f.runs, 1);
+});
+test('un timeout deja un fallo terminal con motivo', async () => {
+  const f = fixture('running', { timedOut: true, exitCode: 137 });
+  assert.equal(await f.process(job), 'failed');
+  assert.match(f.saved[1], /tiempo límite/);
+  assert.equal(f.saved[3], 137);
+});
+test('no ejecuta un envío ajeno o inexistente', async () => {
+  const f = fixture(null);
+  await assert.rejects(f.process(job), /no disponible/);
+  assert.equal(f.reads, 0);
+});
+test('evita dos ejecuciones simultáneas', async () => {
+  const f = fixture('running', null, 0);
+  await assert.rejects(f.process(job), /en proceso/);
+  assert.equal(f.runs, 0);
+  assert.ok(f.released);
+});
