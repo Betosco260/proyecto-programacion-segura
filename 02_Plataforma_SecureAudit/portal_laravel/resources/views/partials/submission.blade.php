@@ -6,7 +6,7 @@
 @section('content')
 <h1 class="h3">Intento #{{ $s['id'] }} @include('partials.status', ['status' => $s['status']])</h1>
 <p class="text-muted">{{ $s['case_title'] }} · {{ $s['username'] }} · {{ \Carbon\Carbon::parse($s['created_at'])->format('Y-m-d H:i:s') }}
-  @if($s['duration_ms']) · {{ $s['duration_ms'] }} ms @endif</p>
+  @if(($s['duration_ms'] ?? null) !== null) · {{ $s['duration_ms'] }} ms @endif</p>
 @if($pending)<div class="alert alert-info">La auditoría se está procesando en segundo plano… esta página se actualiza sola.</div>@endif
 @if($s['failure_reason'])<div class="alert alert-danger"><strong>Auditoría Fallida:</strong> {{ $s['failure_reason'] }}</div>@endif
 @if(!empty($s['stages']['stages']))
