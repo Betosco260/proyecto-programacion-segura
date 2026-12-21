@@ -12,14 +12,14 @@ const { sign } = require('../src/lib/auth');
 const app = require('../src/app');
 
 const users = [
-  { id: 1, username: 'auditor', role: 'auditor', active: 1 },
-  { id: 2, username: 'analista', role: 'analyst', active: 1 },
+  { id: 1, username: 'auditor', role: 'auditor', active: 1, token_version: 0 },
+  { id: 2, username: 'analista', role: 'analyst', active: 1, token_version: 0 },
 ];
 let rows = []; let lastSql = null; let lastParams = null;
 
 pool.execute = async (sql, params = []) => {
   const s = sql.replace(/\s+/g, ' ').trim();
-  if (/^SELECT id, username, role, active FROM users WHERE id = \?$/.test(s)) return [users.filter((u) => u.id === params[0])];
+  if (/^SELECT id, username, role, active, token_version FROM users WHERE id = \?$/.test(s)) return [users.filter((u) => u.id === params[0])];
   if (/FROM audit_log/.test(s) && /^SELECT id, created_at/.test(s)) {
     lastSql = s; lastParams = params;
     let out = [...rows].sort((a, b) => b.id - a.id);

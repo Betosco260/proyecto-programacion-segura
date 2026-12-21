@@ -5,7 +5,7 @@ const { query } = require('./db');
 const audit = require('./audit');
 
 function sign(user) {
-  return jwt.sign({ role: user.role, username: user.username }, config.jwt.secret, {
+  return jwt.sign({ role: user.role, username: user.username, token_version: user.token_version }, config.jwt.secret, {
     algorithm: 'HS256',
     subject: String(user.id),
     issuer: config.jwt.issuer,
@@ -23,9 +23,12 @@ async function authenticate(req, res, next) {
       algorithms: ['HS256'], issuer: config.jwt.issuer, audience: config.jwt.audience,
     });
     // Consultar el rol vigente permite aplicar cambios de permisos aunque el JWT siga válido.
-    const rows = await query('SELECT id, username, role, active FROM users WHERE id = ?', [Number(claims.sub)]);
+    const rows = await query('SELECT id, username, role, active, token_version FROM users WHERE id = ?', [Number(claims.sub)]);
 
     if (!rows.length || !rows[0].active) return res.status(401).json({ error: 'Usuario no vigente' });
+    if (!Number.isInteger(claims.token_version) || claims.token_version !== rows[0].token_version) {
+      return res.status(401).json({ error: 'Sesión vencida. Vuelve a iniciar sesión.' });
+    }
     req.user = { id: rows[0].id, username: rows[0].username, role: rows[0].role };
     return next();
   } catch {
