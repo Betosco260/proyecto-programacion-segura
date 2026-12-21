@@ -25,9 +25,9 @@ queueLib.createQueue = () => ({
 const app = require('../src/app');
 
 const users = [
-  { id: 1, username: 'auditor', role: 'auditor', active: 1, full_name: 'Auditor' },
-  { id: 2, username: 'analista', role: 'analyst', active: 1, full_name: 'Analista' },
-  { id: 3, username: 'otro', role: 'analyst', active: 1, full_name: 'Otro' },
+  { id: 1, username: 'auditor', role: 'auditor', active: 1, token_version: 0, full_name: 'Auditor' },
+  { id: 2, username: 'analista', role: 'analyst', active: 1, token_version: 0, full_name: 'Analista' },
+  { id: 3, username: 'otro', role: 'analyst', active: 1, token_version: 0, full_name: 'Otro' },
 ];
 const cases = [
   { id: 1, title: 'Permisos 0777', stride: 'E', language: 'bash', timeout_seconds: 10, published: 1 },
@@ -45,7 +45,7 @@ function joined(s) {
 
 pool.execute = async (sql, p = []) => {
   const s = sql.replace(/\s+/g, ' ').trim();
-  if (/^SELECT id, username, role, active FROM users WHERE id = \?$/.test(s)) return [users.filter((u) => u.id === p[0])];
+  if (/^SELECT id, username, role, active, token_version FROM users WHERE id = \?$/.test(s)) return [users.filter((u) => u.id === p[0])];
   if (s === 'SELECT id, language FROM cases WHERE id = ? AND published = 1') return [cases.filter((c) => c.id === p[0] && c.published)];
   if (s.startsWith('SELECT COUNT(*) AS pending FROM submissions')) return [[{ pending: subs.filter((x) => x.user_id === p[0] && ['queued', 'running'].includes(x.status)).length }]];
   if (s.startsWith('INSERT INTO files')) { files.push({ id: files.length + 1, owner_id: p[0], kind: p[1], original_name: p[2], stored_name: p[3], size_bytes: p[4], sha256: p[5] }); return [{ insertId: files.length }]; }
