@@ -41,7 +41,7 @@ router.post('/login', limiter, async (req, res) => {
   if (error) return res.status(400).json({ error });
 
   const rows = await db.query(
-    'SELECT id, username, full_name, password_hash, role, active, failed_logins, locked_until FROM users WHERE username = ?',
+    'SELECT id, username, full_name, password_hash, role, active, failed_logins, locked_until, token_version FROM users WHERE username = ?',
     [value.username.toLowerCase()],
   );
   const user = rows[0];

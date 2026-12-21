@@ -200,7 +200,8 @@ def main():
     nu.req("POST", "/cuenta/contrasena", {"_token": nu.token("/cuenta"), "current_password": "incorrecta-123", "new_password": pw2, "new_password_confirmation": pw2})
     _, html, _ = nu.req("GET", "/cuenta"); check("cambio de contraseña con clave actual incorrecta se rechaza", "actual es incorrecta" in html)
     nu.req("POST", "/cuenta/contrasena", {"_token": nu.token("/cuenta"), "current_password": pw1, "new_password": pw2, "new_password_confirmation": pw2})
-    n2 = Browser(); s, loc = n2.login(uname, pw2); check("contraseña nueva funciona", loc.endswith("/catalogo"))
+    s, _, h = nu.req("GET", "/cuenta"); check("cambiar la contraseña cierra la sesión", s == 302 and h.get("Location", "").endswith("/login"))
+    nu = Browser(); s, loc = nu.login(uname, pw2); check("contraseña nueva funciona", loc.endswith("/catalogo"))
     n3 = Browser(); s, loc = n3.login(uname, pw1); check("contraseña anterior ya no funciona", loc.endswith("/login"))
     # DoS: más de 10 envíos por minuto -> 429
     tok = nu.token("/catalogo/1")
