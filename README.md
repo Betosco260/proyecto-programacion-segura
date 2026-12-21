@@ -1,25 +1,44 @@
-# SecureAudit — Plataforma de Auditoría y Validación de Reglas STRIDE
+# SecureAudit
 
-Proyecto Final de Programación Segura.
+Plataforma de auditoría de scripts de remediación para incidentes STRIDE. El auditor publica escenarios y supervisa los resultados. El analista envía soluciones Bash o Python con un documento opcional.
 
-Plataforma web donde los analistas envían scripts de remediación y documentos de análisis, que se evalúan de forma automática frente a escenarios de amenazas STRIDE. El Auditor publica los incidentes y supervisa los intentos.
+## Ejecución local
 
-## Equipo
-- Beto (líder)
-- Rodrigo
-- José
-- Fernando
+Se requieren Bash, OpenSSL, Docker y Docker Compose v2. Los puertos 80 y 443 deben estar disponibles. Desde la raíz del repositorio se ejecuta lo siguiente.
 
-## Ramas
-- `main`: versión final de entrega.
-- `develop`: integración del trabajo del equipo.
-- `feat/<persona>-<tema>`: ramas de trabajo; todo entra a `develop` por pull request.
+```bash
+./scripts/setup.sh
+docker compose --profile tools build executor
+docker compose up -d --build
+docker compose ps
+```
 
-## Flujo de trabajo
-1. `git checkout develop && git pull origin develop`
-2. `git checkout -b feat/<persona>-<tema>`
-3. Commit y `git push` después de cada commit.
-4. Pull request hacia `develop`, aprobado por el líder.
+El portal está en https://localhost con un certificado autofirmado de desarrollo. El servicio de inicialización crea las cuentas `auditor`, `analista1` y `analista2` en una base nueva. Las contraseñas iniciales se generan en `.env` bajo `SEED_AUDITOR_PASSWORD` y `SEED_ANALYST_PASSWORD`. El worker necesita la imagen del ejecutor antes de arrancar.
 
-## Estado
-En desarrollo.
+Para detener los servicios sin eliminar los datos se utiliza `docker compose down`.
+
+### Actualización de una instalación existente
+
+Antes de cambiar de rama, detener los servicios desde la ubicación anterior conservando los volúmenes. Tras actualizar, trasladar el archivo local `02_Plataforma_SecureAudit/.env` a la raíz sin sobrescribir secretos. Si se reutiliza el certificado, trasladar el directorio anterior `proxy_nginx/certs` a `infra/nginx/certs`. El nombre del proyecto Compose se mantiene. Regenerar las credenciales con una base existente puede impedir la conexión.
+
+## Componentes
+
+| Ruta | Responsabilidad |
+|---|---|
+| `portal/` | Interfaz Laravel y sesiones |
+| `api/` | API Express, análisis estático, cola BullMQ y worker |
+| `executor/` | Ejecución aislada y comprobaciones por etapa |
+| `db/` | Esquema y permisos de MariaDB |
+| `infra/nginx/` | Proxy HTTPS y archivos públicos |
+| `infra/host/` | Configuración opcional del servidor Debian |
+| `scripts/` | Preparación del entorno local |
+
+## Contribuciones
+
+Las ramas de trabajo parten de `develop`. La integración se realiza mediante pull requests revisados por el equipo. La rama `main` corresponde a la entrega.
+
+Equipo de Programación Segura integrado por Beto, Rodrigo, José y Fernando.
+
+## Pruebas
+
+La [guía de pruebas](tests/README.md) describe los escenarios, los archivos de entrada y los resultados esperados.

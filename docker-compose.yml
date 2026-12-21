@@ -1,0 +1,230 @@
+name: secureaudit
+
+services:
+  worker:
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    command:
+    - node
+    - src/worker.js
+    environment:
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (corre ./scripts/setup.sh)}
+      DB_HOST: mariadb
+      DB_USER: sa_app
+      DB_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./scripts/setup.sh)}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./scripts/setup.sh)}
+      DOCKER_HOST_PROXY: docker-proxy
+      EXECUTOR_IMAGE: secureaudit/executor:1
+      PORT: '3000'
+      DB_NAME: ${MARIADB_DATABASE:-secureaudit}
+      FILES_DIR: /data/files
+    volumes:
+    - files:/data/files:ro
+    read_only: true
+    tmpfs:
+    - /tmp
+    networks:
+    - backend
+    - dockerctl
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      docker-proxy:
+        condition: service_started
+      seed:
+        condition: service_completed_successfully
+    build: ./api
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      DELETE: 1
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+      IMAGES: 1
+      EXEC: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      SERVICES: 0
+      SWARM: 0
+      SECRETS: 0
+      BUILD: 0
+      COMMIT: 0
+      AUTH: 0
+      SYSTEM: 0
+      INFO: 0
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+    - dockerctl
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    # Los puertos publicados por Docker pueden eludir las reglas de UFW. Solo se expone Nginx.
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./infra/nginx/snippets:/etc/nginx/snippets:ro
+      - ./infra/nginx/certs:/etc/nginx/certs:ro
+      - ./portal/public:/var/www/html/public:ro
+    depends_on:
+      - laravel
+    networks:
+      - frontend
+    security_opt:
+      - no-new-privileges:true
+
+  laravel:
+    build:
+      context: .
+      dockerfile: portal/Dockerfile
+      target: laravel
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:3000
+      # El portal solo necesita su propia clave. Cargar el .env completo expondría los secretos de la API.
+      APP_KEY: ${APP_KEY:?Define APP_KEY en .env (corre ./scripts/setup.sh)}
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: https://localhost
+      APP_LOCALE: es
+      SESSION_DRIVER: file
+      SESSION_SECURE_COOKIE: "true"
+      CACHE_STORE: file
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (corre ./scripts/setup.sh)}
+      DB_HOST: mariadb
+      DB_NAME: ${MARIADB_DATABASE:-secureaudit}
+      DB_USER: sa_app
+      DB_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./scripts/setup.sh)}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./scripts/setup.sh)}
+      FILES_DIR: /data/files
+    volumes:
+      - files:/data/files
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  seed:
+    build: ./api
+    command: ["node", "src/seed.js"]
+    restart: "no"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (corre ./scripts/setup.sh)}
+      DB_HOST: mariadb
+      DB_NAME: ${MARIADB_DATABASE:-secureaudit}
+      DB_USER: sa_app
+      DB_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./scripts/setup.sh)}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./scripts/setup.sh)}
+      SEED_AUDITOR_PASSWORD: ${SEED_AUDITOR_PASSWORD:?Define SEED_AUDITOR_PASSWORD en .env (corre ./scripts/setup.sh)}
+      SEED_ANALYST_PASSWORD: ${SEED_ANALYST_PASSWORD:?Define SEED_ANALYST_PASSWORD en .env (corre ./scripts/setup.sh)}
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  mariadb:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Define MARIADB_ROOT_PASSWORD en .env (corre ./scripts/setup.sh)}
+      MARIADB_DATABASE: ${MARIADB_DATABASE:-secureaudit}
+      SA_APP_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./scripts/setup.sh)}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+  redis:
+    image: redis:7-alpine
+    user: redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./scripts/setup.sh)}", "--save", "", "--appendonly", "no"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  executor:
+    build: ./executor
+    image: secureaudit/executor:1
+    profiles: ["tools"]
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  dockerctl:
+    internal: true
+  frontend: {}
+  backend:
+    internal: true
+
+volumes:
+  db_data:
+  files:
