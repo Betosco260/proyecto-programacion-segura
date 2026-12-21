@@ -494,6 +494,14 @@ test('Archivos: se guardan con UUID, permisos 0600, carpeta 0700 y sha256', asyn
   assert.equal(nodeFs.existsSync(nodePath.join(dir, storedName)), false);
 });
 
+test('Archivos: una carpeta existente con permisos amplios se corrige a 0700 al guardar', async () => {
+  const dir = nodePath.join(carpetaTemporal(), 'files');
+  nodeFs.mkdirSync(dir, { mode: 0o755 });
+  nodeFs.chmodSync(dir, 0o755);
+  await createFileStore(dir).save(Buffer.from('x'));
+  assert.equal(nodeFs.statSync(dir).mode & 0o777, 0o700);
+});
+
 test('Archivos: un nombre que no es UUID (path traversal) se rechaza y dos guardados nunca coinciden', async () => {
   const store = createFileStore(carpetaTemporal());
   for (const malo of ['../etc/passwd', '/etc/passwd', 'a', '', 'x'.repeat(36)]) await assert.rejects(() => store.read(malo), /inválido/);
