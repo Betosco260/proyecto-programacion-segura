@@ -3,6 +3,71 @@
 name: secureaudit
 
 services:
+  worker:
+    restart: unless-stopped
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    command:
+    - node
+    - src/worker.js
+    environment:
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (corre ./automatizacion/setup.sh)}
+      DB_HOST: mariadb
+      DB_USER: sa_app
+      DB_PASSWORD: ${SA_APP_PASSWORD:?Define SA_APP_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Define REDIS_PASSWORD en .env (corre ./automatizacion/setup.sh)}
+      DOCKER_HOST_PROXY: docker-proxy
+      EXECUTOR_IMAGE: secureaudit/executor:1
+      PORT: '3000'
+      DB_NAME: ${MARIADB_DATABASE:-secureaudit}
+      FILES_DIR: /data/files
+    volumes:
+    - files:/data/files:ro
+    read_only: true
+    tmpfs:
+    - /tmp
+    networks:
+    - backend
+    - dockerctl
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      docker-proxy:
+        condition: service_started
+      seed:
+        condition: service_completed_successfully
+    build: ./api_express
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      DELETE: 1
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+      IMAGES: 1
+      EXEC: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      SERVICES: 0
+      SWARM: 0
+      SECRETS: 0
+      BUILD: 0
+      COMMIT: 0
+      AUTH: 0
+      SYSTEM: 0
+      INFO: 0
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+    - dockerctl
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
@@ -158,6 +223,8 @@ services:
       - no-new-privileges:true
 
 networks:
+  dockerctl:
+    internal: true
   frontend: {}
   backend:
     internal: true   # sin salida a Internet: aquí viven la base de datos, Redis y la API

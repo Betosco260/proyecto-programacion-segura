@@ -9,7 +9,7 @@
       <td class="small">{{ \Carbon\Carbon::parse($s['created_at'])->format('Y-m-d H:i') }}</td>
       <td><a class="btn btn-outline-primary btn-sm" href="{{ route('submissions.show', $s['id']) }}">Detalle</a></td></tr>
   @empty
-    <tr><td colspan="6" class="text-center text-muted py-4">Sin intentos</td></tr>
+    <tr><td colspan="{{ session('user.role') === 'auditor' ? 6 : 5 }}" class="text-center text-muted py-4">Sin intentos</td></tr>
   @endforelse
   </tbody>
 </table></div></div>
