@@ -88,7 +88,9 @@ const form = (name, content, extra = {}) => { const f = new FormData(); f.append
   await call('/auth/login', J({ username: `adv_${stamp}`, password: 'Adversa-Clave-123' }));
   const lock = `lock_${stamp}`; await call('/auth/register', J({ username: lock, full_name: 'Bloqueo Prueba', password: 'Adversa-Clave-123' }));
   for (let i = 0; i < 5; i++) await call('/auth/login', J({ username: lock, password: 'incorrecta' }));
-  check('cuenta bloqueada tras 5 intentos fallidos (ni con la clave correcta entra)', (await call('/auth/login', J({ username: lock, password: 'Adversa-Clave-123' }))).s === 401);
+  const locked = await call('/auth/login', J({ username: lock, password: 'Adversa-Clave-123' }));
+  // La API responde 429 con el mensaje propio del bloqueo; el límite general de solicitudes usa otro mensaje.
+  check('cuenta bloqueada tras 5 intentos fallidos (ni con la clave correcta entra: 429 por bloqueo)', locked.s === 429 && /intentos fallidos/i.test(locked.j?.error || ''), `${locked.s} ${locked.j?.error}`);
   const bad = res.filter((x) => !x).length;
   console.log(`\nADVERSARIAS: ${res.length - bad}/${res.length} correctas`);
   process.exit(bad ? 1 : 0);
