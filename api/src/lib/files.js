@@ -54,7 +54,8 @@ function createFileStore(dir) {
   const root = path.resolve(dir || require('./config').filesDir);
   let ready = null;
   const init = () => {
-    if (!ready) ready = fs.mkdir(root, { recursive: true, mode: 0o700 });
+    // mkdir no cambia los permisos de una carpeta que ya existe (imagen o volumen anteriores): se fuerzan a 0700.
+    if (!ready) ready = fs.mkdir(root, { recursive: true, mode: 0o700 }).then(() => fs.chmod(root, 0o700));
     return ready;
   };
 
