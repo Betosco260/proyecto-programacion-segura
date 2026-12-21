@@ -32,11 +32,11 @@ const form = (name, content, extra = {}) => { const f = new FormData(); f.append
   check('token con claim de rol alterado (firma inválida) → 401', (await call('/console/stats', A(`${h}.${forgedRole}.${tok.split('.')[2]}`))).s === 401);
   const none = `${Buffer.from('{"alg":"none","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: '1', role: 'auditor', iss: 'secureaudit-api', aud: 'secureaudit-web' })).toString('base64url')}.`;
   check('token con alg=none → 401', (await call('/console/stats', A(none))).s === 401);
-  check('token firmado con otra clave → 401', (await call('/console/stats', A(sign({ role: 'auditor' }, 'otra-clave', { subject: '1' })))).s === 401);
-  check('token vencido → 401', (await call('/cases', A(sign({ role: 'analyst' }, S, { subject: String(uid), expiresIn: -10 })))).s === 401);
-  check('token con audiencia/emisor incorrectos → 401', (await call('/cases', A(jwt.sign({ role: 'analyst' }, S, { subject: String(uid), issuer: 'otro', audience: 'otro' })))).s === 401);
-  check('token válido de usuario inexistente → 401', (await call('/cases', A(sign({ role: 'auditor' }, S, { subject: '999999' })))).s === 401);
-  const escal = await call('/console/stats', A(sign({ role: 'auditor' }, S, { subject: String(uid) })));
+  check('token firmado con otra clave → 401', (await call('/console/stats', A(sign({ role: 'auditor', token_version: 0 }, 'otra-clave', { subject: '1' })))).s === 401);
+  check('token vencido → 401', (await call('/cases', A(sign({ role: 'analyst', token_version: 0 }, S, { subject: String(uid), expiresIn: -10 })))).s === 401);
+  check('token con audiencia/emisor incorrectos → 401', (await call('/cases', A(jwt.sign({ role: 'analyst', token_version: 0 }, S, { subject: String(uid), issuer: 'otro', audience: 'otro' })))).s === 401);
+  check('token válido de usuario inexistente → 401', (await call('/cases', A(sign({ role: 'auditor', token_version: 0 }, S, { subject: '999999' })))).s === 401);
+  const escal = await call('/console/stats', A(sign({ role: 'auditor', token_version: 0 }, S, { subject: String(uid) })));
   check('token firmado correctamente con rol=auditor pero usuario analista: el rol sale de la BD (403)', escal.s === 403, String(escal.s));
 
   console.log('== Inyección y entradas hostiles');

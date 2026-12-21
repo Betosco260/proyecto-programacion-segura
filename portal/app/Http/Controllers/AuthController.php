@@ -68,7 +68,11 @@ class AuthController extends Controller
         ]);
         $result = $this->api->post('/auth/password', $data);
 
-        return back()->with($result->ok() ? 'status' : 'error', $result->ok() ? 'Contraseña actualizada' : $result->errorMessage());
+        if (! $result->ok()) {
+            return back()->with('error', $result->errorMessage());
+        }
+
+        return $this->logout($request)->with('status', 'Contraseña actualizada. Inicia sesión con tu nueva contraseña.');
     }
 
     public function logout(Request $request)

@@ -91,14 +91,20 @@ async function runAuth(token) {
 const claimsBase = { subject: '2', issuer: config.jwt.issuer, audience: config.jwt.audience };
 
 test('JWT: sign emite HS256 con sub, rol, emisor, audiencia y vencimiento', () => {
-  const token = sign({ id: 2, username: 'analista', role: 'analyst' });
+  const token = sign(db.users[1]);
   const { header, payload } = jwt.decode(token, { complete: true });
   assert.equal(header.alg, 'HS256');
   assert.equal(payload.sub, '2');
+  assert.equal(payload.token_version, 0);
   assert.equal(payload.role, 'analyst');
   assert.equal(payload.iss, config.jwt.issuer);
   assert.equal(payload.aud, config.jwt.audience);
   assert.ok(payload.exp > payload.iat);
+});
+
+test('JWT: rechaza tokens anteriores sin versión', async () => {
+  const token = jwt.sign({ role: 'analyst' }, config.jwt.secret, claimsBase);
+  assert.equal((await runAuth(`Bearer ${token}`)).res.code, 401);
 });
 
 test('JWT: un token válido pasa y deja req.user', async () => {
@@ -115,13 +121,13 @@ test('JWT: sin cabecera, esquema distinto o token vacío -> 401', async () => {
 });
 
 test('JWT: token vencido, otro secreto, alg none, otro algoritmo, otra audiencia u otro emisor -> 401', async () => {
-  const expired = jwt.sign({ role: 'analyst' }, config.jwt.secret, { algorithm: 'HS256', ...claimsBase, expiresIn: -10 });
-  const otherSecret = jwt.sign({ role: 'analyst' }, 'otro-secreto-'.repeat(4), { algorithm: 'HS256', ...claimsBase });
+  const expired = jwt.sign({ role: 'analyst', token_version: 0 }, config.jwt.secret, { algorithm: 'HS256', ...claimsBase, expiresIn: -10 });
+  const otherSecret = jwt.sign({ role: 'analyst', token_version: 0 }, 'otro-secreto-'.repeat(4), { algorithm: 'HS256', ...claimsBase });
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const none = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: '2', role: 'auditor', iss: config.jwt.issuer, aud: config.jwt.audience })}.`;
-  const hs512 = jwt.sign({ role: 'analyst' }, config.jwt.secret, { algorithm: 'HS512', ...claimsBase });
-  const badAud = jwt.sign({ role: 'analyst' }, config.jwt.secret, { algorithm: 'HS256', ...claimsBase, audience: 'otra-app' });
-  const badIss = jwt.sign({ role: 'analyst' }, config.jwt.secret, { algorithm: 'HS256', ...claimsBase, issuer: 'otro' });
+  const none = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: '2', role: 'auditor', token_version: 0, iss: config.jwt.issuer, aud: config.jwt.audience })}.`;
+  const hs512 = jwt.sign({ role: 'analyst', token_version: 0 }, config.jwt.secret, { algorithm: 'HS512', ...claimsBase });
+  const badAud = jwt.sign({ role: 'analyst', token_version: 0 }, config.jwt.secret, { algorithm: 'HS256', ...claimsBase, audience: 'otra-app' });
+  const badIss = jwt.sign({ role: 'analyst', token_version: 0 }, config.jwt.secret, { algorithm: 'HS256', ...claimsBase, issuer: 'otro' });
   for (const t of [expired, otherSecret, none, hs512, badAud, badIss, 'abc.def.ghi']) {
     const { res, nexted } = await runAuth(`Bearer ${t}`);
     assert.equal(res.code, 401); assert.equal(nexted, false);
@@ -130,7 +136,7 @@ test('JWT: token vencido, otro secreto, alg none, otro algoritmo, otra audiencia
 
 test('JWT: un payload alterado (rol cambiado) se rechaza por firma', async () => {
   const [h, , s] = sign(db.users[1]).split('.');
-  const forged = Buffer.from(JSON.stringify({ sub: '1', role: 'auditor', iss: config.jwt.issuer, aud: config.jwt.audience })).toString('base64url');
+  const forged = Buffer.from(JSON.stringify({ sub: '1', role: 'auditor', token_version: 0, iss: config.jwt.issuer, aud: config.jwt.audience })).toString('base64url');
   assert.equal((await runAuth(`Bearer ${h}.${forged}.${s}`)).res.code, 401);
 });
 
@@ -138,11 +144,11 @@ test('JWT: usuario desactivado o inexistente -> 401 aunque el token sea válido'
   const token = sign(db.users[1]);
   db.users[1].active = 0;
   assert.equal((await runAuth(`Bearer ${token}`)).res.code, 401);
-  assert.equal((await runAuth(`Bearer ${sign({ id: 99, username: 'x', role: 'auditor' })}`)).res.code, 401);
+  assert.equal((await runAuth(`Bearer ${sign({ ...db.users[0], id: 99 })}`)).res.code, 401);
 });
 
 test('Roles: el rol sale de la BD, no del token (token dice auditor, BD dice analista)', async () => {
-  const token = sign({ id: 2, username: 'analista', role: 'auditor' });
+  const token = sign({ ...db.users[1], role: 'auditor' });
   const { req } = await runAuth(`Bearer ${token}`);
   assert.equal(req.user.role, 'analyst');
 });
@@ -439,7 +445,7 @@ test('Roles: ruta solo para auditor — auditor 200, analista 403 con registro, 
 });
 
 test('Roles: un analista que firma un token diciendo ser auditor sigue recibiendo 403', async () => {
-  const mentiroso = sign({ id: 2, username: 'analista', role: 'auditor' });
+  const mentiroso = sign({ ...db.users[1], role: 'auditor' });
   assert.equal(jwt.decode(mentiroso).role, 'auditor');
   assert.equal((await pedir('/solo-auditor', mentiroso)).status, 403);
 });
@@ -462,10 +468,13 @@ test('Roles: un rol desconocido, vacío o con otra capitalización nunca pasa', 
   }
 });
 
-test('Roles: cambiar la contraseña invalida los tokens anteriores', { todo: true }, async () => {
+test('Roles: cambiar la contraseña invalida los tokens anteriores', async () => {
   const viejo = (await login('analista', PASS)).body.token;
+  assert.equal((await call('GET', '/auth/me', undefined, viejo)).status, 200);
   assert.equal((await call('POST', '/auth/password', { current_password: PASS, new_password: 'Nueva-Contra-456', new_password_confirmation: 'Nueva-Contra-456' }, viejo)).status, 200);
   assert.equal((await call('GET', '/auth/me', undefined, viejo)).status, 401);
+  const nuevo = (await login('analista', 'Nueva-Contra-456')).body.token;
+  assert.equal((await call('GET', '/auth/me', undefined, nuevo)).status, 200);
 });
 
 const LIM_ARCHIVOS = { scriptBytes: 100 * 1024, documentBytes: 2 * 1024 * 1024 };
