@@ -1,0 +1,15 @@
+**
+!portal/
+!portal/**
+!infra/
+!infra/nginx/
+!infra/nginx/nginx.conf
+!infra/nginx/conf.d/
+!infra/nginx/conf.d/**
+!infra/nginx/snippets/
+!infra/nginx/snippets/**
+**/.env
+**/.env.*
+**/node_modules
+portal/vendor
+portal/storage/logs/*.log
