@@ -1,0 +1,580 @@
+{
+ "fecha": "2026-12-21T12:46:06",
+ "modo": "completo",
+ "ok": 92,
+ "total": 95,
+ "e2e": "sin resultado",
+ "adversarias": "ADVERSARIAS: 44/45 correctas",
+ "filas": [
+  {
+   "area": "Config",
+   "prueba": "servicios esperados definidos",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "solo nginx publica puertos (80 y 443)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "redes backend y dockerctl son internas (sin salida a Internet)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "mariadb, redis y api solo están en la red backend",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "nginx no está en la red backend (no llega a la base de datos)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "docker-proxy solo en dockerctl; el worker la alcanza pero no es accesible desde la app",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "api y worker: cap_drop ALL, no-new-privileges y sistema de archivos de solo lectura",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "ningún servicio privilegiado",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "el volumen de archivos se monta solo lectura en el worker",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "solo docker-proxy monta el socket de Docker (en solo lectura)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "docker-proxy: EXEC/NETWORKS/VOLUMES/SWARM/SECRETS/BUILD/SYSTEM deshabilitados",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "el ejecutor no tiene red (network_mode none)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "los secretos del compose se exigen desde .env (sin valores por defecto)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "Nginx: solo TLS 1.2 y 1.3",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "Nginx: redirección de HTTP a HTTPS",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "Nginx: cabeceras HSTS, CSP, X-Frame-Options, nosniff, Referrer-Policy y Permissions-Policy",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "Nginx: server_tokens off y límites de tasa (general y login)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "esquema: tiempo límite configurable por caso (timeout_seconds)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "permisos: audit_log solo con SELECT e INSERT para sa_app",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Config",
+   "prueba": "permisos: sa_app sin DROP, ALTER, CREATE ni ALL PRIVILEGES",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: sin red",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: sistema de archivos de solo lectura",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: capacidades eliminadas",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: no-new-privileges",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: límite de procesos",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: límite de memoria",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: límite de CPU",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: no privilegiado",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: contenedor destruido al terminar",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "política del contenedor: etiqueta para limpiar huérfanos",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "sin montajes del anfitrión en el ejecutor (Binds)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "la API no ejecuta scripts del usuario (sin child_process en la ruta de envíos)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Ejecutor",
+   "prueba": "la evaluación estática (SA***) y ShellCheck se aplican antes de encolar",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Repo",
+   "prueba": "cada proceso y almacén del sistema tiene su implementación en el código",
+   "ok": true,
+   "detalle": "[]"
+  },
+  {
+   "area": "Repo",
+   "prueba": "ningún secreto versionado (.env, llaves, credenciales)",
+   "ok": true,
+   "detalle": "[]"
+  },
+  {
+   "area": "Repo",
+   "prueba": "el certificado TLS y .env están en .gitignore",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Repo",
+   "prueba": "README raíz y guía de pruebas presentes",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Repo",
+   "prueba": "escenarios de prueba: 11 scripts de tests/demo y 6 archivos inválidos de tests/fixtures",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Repo",
+   "prueba": "ningún sonar ni dependencia eliminada del diseño en el compose",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Pruebas",
+   "prueba": "unitarias de la API: 74 pasan, 0 fallan, 1 pendientes",
+   "ok": true,
+   "detalle": "# tests 76\n# pass 74\n# fail 0\n# todo 1\n"
+  },
+  {
+   "area": "Pruebas",
+   "prueba": "ShellCheck sobre los scripts Bash del repositorio",
+   "ok": true,
+   "detalle": "ShellCheck: 12 scripts sin hallazgos\n"
+  },
+  {
+   "area": "Infra",
+   "prueba": "servicio nginx en ejecución",
+   "ok": true,
+   "detalle": "running sin healthcheck"
+  },
+  {
+   "area": "Infra",
+   "prueba": "servicio laravel en ejecución",
+   "ok": true,
+   "detalle": "running sin healthcheck"
+  },
+  {
+   "area": "Infra",
+   "prueba": "servicio api en ejecución",
+   "ok": true,
+   "detalle": "running healthy"
+  },
+  {
+   "area": "Infra",
+   "prueba": "servicio worker en ejecución",
+   "ok": true,
+   "detalle": "running sin healthcheck"
+  },
+  {
+   "area": "Infra",
+   "prueba": "servicio docker-proxy en ejecución",
+   "ok": true,
+   "detalle": "running sin healthcheck"
+  },
+  {
+   "area": "Infra",
+   "prueba": "servicio mariadb en ejecución",
+   "ok": true,
+   "detalle": "running healthy"
+  },
+  {
+   "area": "Infra",
+   "prueba": "servicio redis en ejecución",
+   "ok": true,
+   "detalle": "running healthy"
+  },
+  {
+   "area": "Infra",
+   "prueba": "ejecutor: imagen secureaudit/executor:1 construida",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Infra",
+   "prueba": "sin contenedores ejecutores residuales",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Infra",
+   "prueba": "solo se publican los puertos 80 y 443 en el anfitrión",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Infra",
+   "prueba": "MariaDB no accesible desde el anfitrión (:3306)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Infra",
+   "prueba": "Redis no accesible desde el anfitrión (:6379)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Infra",
+   "prueba": "API Express no accesible desde el anfitrión (:3000)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Infra",
+   "prueba": "PHP-FPM no accesible desde el anfitrión (:9000)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Infra",
+   "prueba": "docker-proxy no accesible desde el anfitrión (:2375)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Red",
+   "prueba": "secureaudit_backend y secureaudit_dockerctl son internas",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Red",
+   "prueba": "mariadb y redis solo están en la red backend",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Hardening",
+   "prueba": "api en ejecución: cap_drop ALL, no-new-privileges, solo lectura",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Hardening",
+   "prueba": "api no corre como root (uid 1000)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Hardening",
+   "prueba": "worker en ejecución: cap_drop ALL, no-new-privileges, solo lectura",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Hardening",
+   "prueba": "worker no corre como root (uid 1000)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Hardening",
+   "prueba": "el worker no monta el socket de Docker",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Hardening",
+   "prueba": "directorio de archivos privados sin acceso a otros",
+   "ok": false,
+   "detalle": "drwxr-xr-x 2 node node 4096 Dec 21 18:21 /data/files"
+  },
+  {
+   "area": "TLS",
+   "prueba": "TLS 1.2 soportado",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "TLS",
+   "prueba": "TLS 1.3 soportado",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "TLS",
+   "prueba": "TLS 1.1 rechazado",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "TLS",
+   "prueba": "HTTP redirige a HTTPS (301)",
+   "ok": true,
+   "detalle": "301 https://127.0.0.1/login"
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "cabecera strict-transport-security",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "cabecera content-security-policy",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "cabecera x-frame-options",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "cabecera x-content-type-options",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "cabecera referrer-policy",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "cabecera permissions-policy",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "sin X-Powered-By ni versión de servidor",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "cookies de sesión: HttpOnly y SameSite",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "ruta sensible /.env no expuesta",
+   "ok": true,
+   "detalle": "403"
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "ruta sensible /vendor/autoload.php no expuesta",
+   "ok": true,
+   "detalle": "404"
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "ruta sensible /storage/logs/laravel.log no expuesta",
+   "ok": true,
+   "detalle": "404"
+  },
+  {
+   "area": "Cabeceras",
+   "prueba": "ruta sensible /composer.json no expuesta",
+   "ok": true,
+   "detalle": "404"
+  },
+  {
+   "area": "BD",
+   "prueba": "esquema: 5 tablas (users, cases, files, submissions, audit_log)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "BD",
+   "prueba": "usuarios sembrados con su rol (auditor, analista1, analista2)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "BD",
+   "prueba": "2 casos STRIDE sembrados (E y I)",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "BD",
+   "prueba": "todas las contraseñas guardadas con bcrypt",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "BD",
+   "prueba": "mínimo privilegio: sa_app no puede DROP TABLE",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "BD",
+   "prueba": "mínimo privilegio: sa_app no puede ALTER",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "BD",
+   "prueba": "bitácora solo-agregar: UPDATE denegado",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "BD",
+   "prueba": "bitácora solo-agregar: DELETE denegado",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "BD",
+   "prueba": "sa_app no puede crear usuarios",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "BD",
+   "prueba": "root sin contraseña rechazado",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Redis",
+   "prueba": "Redis exige contraseña",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Redis",
+   "prueba": "Redis acepta la contraseña configurada",
+   "ok": true,
+   "detalle": ""
+  },
+  {
+   "area": "Pruebas",
+   "prueba": "end-to-end: sin resultado",
+   "ok": false,
+   "detalle": "FAIL login Analista -> catálogo; FAIL Analista NO accede a consola del Auditor (403); FAIL Analista NO accede a crear incidentes (403); FAIL catálogo muestra los 2 incidentes; FAIL envío aceptado y encolado  [419]; FAIL solución CORRECTA -> Aprobada  [\", \"Noto Color Emoji\";; FAIL solución INSEGURA ("
+  },
+  {
+   "area": "Pruebas",
+   "prueba": "adversarias (JWT falsificado, SQLi, archivos, saturación, bloqueo): ADVERSARIAS: 44/45 correctas",
+   "ok": false,
+   "detalle": "FAIL cuenta bloqueada tras 5 intentos fallidos (ni con la clave correcta entra)"
+  },
+  {
+   "area": "Pruebas",
+   "prueba": "tras todas las pruebas no quedan contenedores ejecutores residuales",
+   "ok": true,
+   "detalle": ""
+  }
+ ]
+}

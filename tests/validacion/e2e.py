@@ -57,13 +57,42 @@ class Browser:
         return m.group(1) if m else ""
 
     def login(self, user, pw):
-        # Nginx limita /login a 5 peticiones por minuto (burst 5): ante un 429 se espera y se reintenta.
-        for _ in range(8):
-            status, _, h = self.req("POST", "/login", {"_token": self.token("/login"), "username": user, "password": pw})
+        """Inicia sesión respetando el límite de Nginx para /login (5 peticiones por minuto, ráfaga de 5).
+        Cada intento gasta dos peticiones (GET del token CSRF y POST), de modo que se reparten en el tiempo
+        antes de enviarlas; si aun así Nginx responde 429 (en el GET o en el POST) se espera a que el
+        límite se recupere por completo y se repite el intento entero."""
+        status, h = 429, {}
+        for _ in range(4):
+            _pace(2)
+            tok = self.token("/login")
+            if not tok:  # el GET fue limitado: la página de error no trae token CSRF
+                _recover(); continue
+            status, _, h = self.req("POST", "/login", {"_token": tok, "username": user, "password": pw})
             if status != 429:
                 break
-            time.sleep(13)
+            _recover()
         return status, h.get("Location", "")
+
+
+# Modelo local del limit_req de Nginx para /login: 5r/m = 1 petición cada 12 s y ráfaga de 5 (6 seguidas).
+_LOGIN_RATE_S, _LOGIN_CAP = 12.0, 6.0
+_bucket = {"tokens": _LOGIN_CAP, "t": time.time()}
+
+
+def _pace(n):
+    """Espera lo necesario para que n peticiones a /login quepan en el límite, con medio turno de margen."""
+    now = time.time()
+    tokens = min(_LOGIN_CAP, _bucket["tokens"] + (now - _bucket["t"]) / _LOGIN_RATE_S)
+    if tokens < n + 0.5:
+        wait = (n + 0.5 - tokens) * _LOGIN_RATE_S
+        time.sleep(wait); tokens += wait / _LOGIN_RATE_S
+    _bucket.update(tokens=tokens - n, t=time.time())
+
+
+def _recover():
+    """Tras un 429 inesperado (p. ej. peticiones previas de otra prueba) se espera a que el límite se vacíe."""
+    time.sleep(65)
+    _bucket.update(tokens=5.0, t=time.time())
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
