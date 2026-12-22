@@ -32,15 +32,17 @@ const submitLimiter = rateLimit({
   keyGenerator: (req) => `u${req.user.id}`, message: { error: 'Demasiados envíos; espere un minuto' },
 });
 
-const COLUMNS = `s.id, s.case_id, c.title AS case_title, c.stride, s.user_id, u.username, s.status, s.failure_reason,
+const COLUMNS = `s.id, s.case_id, JSON_VALUE(s.case_snapshot, '$.title') AS case_title,
+  JSON_VALUE(s.case_snapshot, '$.stride') AS stride, s.user_id, u.username, s.status, s.failure_reason,
   s.exit_code, s.duration_ms, s.created_at, s.started_at, s.finished_at`;
-const FROM = 'FROM submissions s JOIN cases c ON c.id = s.case_id JOIN users u ON u.id = s.user_id';
+const FROM = 'FROM submissions s JOIN users u ON u.id = s.user_id';
 
 router.post('/cases/:id(\\d+)', requireRole('analyst'), submitLimiter,
   upload.fields([{ name: 'script', maxCount: 1 }, { name: 'document', maxCount: 1 }]),
   async (req, res) => {
     const caseId = Number(req.params.id);
-    const cases = await query('SELECT id, language FROM cases WHERE id = ? AND published = 1', [caseId]);
+    const cases = await query(`SELECT title, stride, language, timeout_seconds, init_script,
+      validation_input, expected_output, sanitize_script, final_script FROM cases WHERE id = ? AND published = 1`, [caseId]);
     if (!cases.length) return res.status(404).json({ error: 'Caso no encontrado' });
 
     const scriptFile = req.files?.script?.[0];
@@ -89,17 +91,17 @@ router.post('/cases/:id(\\d+)', requireRole('analyst'), submitLimiter,
 
       const stages = { stages: [{ key: 'static', name: 'Evaluación estática', ok: false, message: `Rechazada: ${staticVerdict.reason}` }], stdout: '', stderr: '' };
       const rej = await query(
-        `INSERT INTO submissions (case_id, user_id, script_file_id, doc_file_id, static_findings, stages, status, failure_reason, finished_at)
-         VALUES (?,?,?,?,?,?, 'failed', ?, NOW())`,
-        [caseId, req.user.id, scriptId, docId, JSON.stringify(findings), JSON.stringify(stages),
+        `INSERT INTO submissions (case_id, user_id, script_file_id, doc_file_id, case_snapshot, static_findings, stages, status, failure_reason, finished_at)
+         VALUES (?,?,?,?,?,?,?, 'failed', ?, NOW())`,
+        [caseId, req.user.id, scriptId, docId, JSON.stringify(cases[0]), JSON.stringify(findings), JSON.stringify(stages),
           `Rechazada por evaluación estática: ${staticVerdict.reason}`.slice(0, 255)]);
       await audit.record({ user: req.user, action: 'submission.static_reject', entity: 'submission', entityId: rej.insertId, outcome: 'denied', ip: req.ip, detail: staticVerdict.reason });
       return res.status(201).json({ id: rej.insertId, status: 'failed', static: 'rejected' });
     }
 
     const r = await query(
-      "INSERT INTO submissions (case_id, user_id, script_file_id, doc_file_id, static_findings, status) VALUES (?,?,?,?,?, 'queued')",
-      [caseId, req.user.id, scriptId, docId, JSON.stringify(findings)]);
+      "INSERT INTO submissions (case_id, user_id, script_file_id, doc_file_id, case_snapshot, static_findings, status) VALUES (?,?,?,?,?,?, 'queued')",
+      [caseId, req.user.id, scriptId, docId, JSON.stringify(cases[0]), JSON.stringify(findings)]);
     try {
       await getQueue().enqueue(r.insertId, req.user.id);
     } catch (err) {
@@ -118,7 +120,8 @@ router.post('/cases/:id(\\d+)', requireRole('analyst'), submitLimiter,
   });
 
 async function loadAuthorized(req, res) {
-  const rows = await query(`SELECT ${COLUMNS}, s.script_file_id, s.doc_file_id, s.static_findings, s.stages ${FROM} WHERE s.id = ?`, [Number(req.params.id)]);
+  const rows = await query(`SELECT ${COLUMNS}, JSON_VALUE(s.case_snapshot, '$.timeout_seconds') AS timeout_seconds,
+    s.script_file_id, s.doc_file_id, s.static_findings, s.stages ${FROM} WHERE s.id = ?`, [Number(req.params.id)]);
   const sub = rows[0];
 
   if (!sub || (req.user.role !== 'auditor' && sub.user_id !== req.user.id)) {
@@ -158,7 +161,7 @@ router.get('/:id(\\d+)/source', async (req, res) => {
   return res.json({ name: file.original_name, sha256: file.sha256, content });
 });
 
-function buildReport(sub, file, caseRow) {
+function buildReport(sub, file) {
   const stages = sub.stages?.stages || [];
   const lines = [
     'SECUREAUDIT - REPORTE DE AUDITORIA', '='.repeat(60),
@@ -166,7 +169,7 @@ function buildReport(sub, file, caseRow) {
     `Analista:      ${sub.username}`, `Estado:        ${sub.status === 'approved' ? 'APROBADA' : sub.status === 'failed' ? 'AUDITORIA FALLIDA' : sub.status}`,
     `Motivo:        ${sub.failure_reason || '-'}`, `Recibido:      ${new Date(sub.created_at).toISOString()}`,
     `Finalizado:    ${sub.finished_at ? new Date(sub.finished_at).toISOString() : '-'}`, `Duracion:      ${sub.duration_ms ?? '-'} ms`,
-    `Script:        ${file.original_name}  sha256=${file.sha256}`, `Limite tiempo: ${caseRow.timeout_seconds} s`, '',
+    `Script:        ${file.original_name}  sha256=${file.sha256}`, `Limite tiempo: ${sub.timeout_seconds} s`, '',
     'SECUENCIA DE EVALUACION', '-'.repeat(60),
     ...stages.map((st) => `[${st.ok ? ' OK ' : 'FALLA'}] ${st.name}: ${st.message}`), '',
     'EVALUACION ESTATICA', '-'.repeat(60),
@@ -180,10 +183,9 @@ router.get('/:id(\\d+)/report', async (req, res) => {
   const sub = await loadAuthorized(req, res);
   if (!sub) return null;
   const [file] = await query('SELECT original_name, sha256 FROM files WHERE id = ?', [sub.script_file_id]);
-  const [caseRow] = await query('SELECT timeout_seconds FROM cases WHERE id = ?', [sub.case_id]);
   await audit.record({ user: req.user, action: 'submission.report', entity: 'submission', entityId: sub.id, ip: req.ip });
   res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="reporte_intento_${sub.id}.txt"`, 'X-Content-Type-Options': 'nosniff' });
-  return res.send(buildReport(sub, file, caseRow));
+  return res.send(buildReport(sub, file));
 });
 
 router.get('/:id(\\d+)/document', async (req, res) => {
