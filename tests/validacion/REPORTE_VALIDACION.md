@@ -12,6 +12,8 @@ Este reporte documenta las baterías de `tests/validacion/` y los resultados de 
 |---|---|---|
 | Estática (`SOLO_ESTATICO=1`), 21-dic | 40/40 | `resultado_validacion_solo_estatico.json` |
 | Completa, 21-dic 12:46 | **92/95** | Plataforma en los puertos 80 y 443 (redirección HTTP→HTTPS correcta). Fallan 3 verificaciones, descritas abajo; `resultado_validacion.json` |
+| Completa tras las correcciones, 21-dic 13:57 (Rodrigo) | **94/95** | Permisos de `/data/files` correctos (0700) y adversarias 45/45; solo falla el e2e (46/57), por 429 de Nginx en la propia prueba, corregido después |
+| E2E sobre plataforma limpia, 22-dic (Beto, Windows con Docker Desktop) | **57/59** | Con el ritmo de peticiones corregido pasan todas las verificaciones salvo 1E y 2C, que fallan por `Error interno del ejecutor: ReadError` (observación 7) |
 | Pruebas unitarias de la API | 74 pasan, 0 fallan, 1 pendiente en la ejecución completa; **77 pasan, 0 fallan, 0 pendientes** sobre `develop` tras el PR #30 | incluidas en las ejecuciones completas |
 | ShellCheck | 12 scripts sin hallazgos | incluido en las ejecuciones completas |
 
@@ -25,7 +27,7 @@ La ejecución completa comprueba la configuración de Compose y Nginx, la polít
 | 2 | End-to-end sin resultado (login del analista fallido y fallos en cascada, HTTP 419) | **Prueba.** El límite de Nginx para `/login` (5 por minuto, ráfaga de 5) se agotaba: cada intento gasta dos peticiones (GET del token CSRF y POST) y esperar 13 s entre reintentos solo recuperaba una petición, que el GET volvía a consumir | La prueba reparte las peticiones según el límite y, ante un 429, espera a que se vacíe y repite el intento completo. No se modificó la protección de Nginx. Verificado con una simulación del límite; falta repetir la batería real |
 | 3 | Adversarias 44/45: bloqueo de cuenta | **Prueba.** Esperaba 401 y la API responde 429 con mensaje propio del bloqueo; la bitácora confirma el bloqueo tras cinco intentos | La prueba exige 429 con el mensaje de bloqueo, que se distingue del límite general de solicitudes |
 
-Estas correcciones se verificaron con las pruebas unitarias y con revisión del código, pero **la ejecución completa posterior a ellas queda pendiente**; sus resultados reemplazarán a `resultado_validacion.json`.
+Las correcciones 1 y 3 quedaron verificadas en la ejecución de las 13:57 (permisos 0700 y adversarias 45/45). La 2 se verificó con el e2e del 22 de diciembre (57/59). Falta una ejecución completa única de `validar_todo.py` posterior a todas ellas; sus resultados reemplazarán a `resultado_validacion.json`, que corresponde a la ejecución de las 12:46.
 
 ## Observaciones de la revisión
 
@@ -37,6 +39,8 @@ Estas correcciones se verificaron con las pruebas unitarias y con revisión del 
 | 4 | El límite de Nginx para `/login` (5 por minuto, ráfaga de 5) exige repartir las peticiones del e2e | Resuelto en la prueba |
 | 5 | El certificado TLS es autofirmado; el navegador muestra aviso | Esperado en desarrollo |
 | 6 | Los diagramas DFD, su auditoría, las capturas, el guion de la demo y el documento final no forman parte de este PR | Pendientes en otras ramas |
+| 7 | Los casos que terminan rápido con error (1E, 2C) fallan de forma intermitente con `Error interno del ejecutor: ReadError` en unos 225 ms. Es la excepción de `tarfile` al leer por stdin el trabajo que envía `executor.js`; se observó con Docker Desktop (WSL2) y no en otro entorno. El worker lo guarda como «Auditoría Fallida», como si fuera culpa del script | **Abierto.** Esperar a que se vacíe la escritura al stdin del contenedor y reintentar los errores internos del ejecutor en lugar de emitir un veredicto; responsables: Rodrigo y Fernando |
+| 8 | En Windows, Git convertía los scripts a CRLF y MariaDB no creaba los permisos de `sa_app` (el servicio `seed` fallaba con acceso denegado); además `gen-certs.sh` falla sin avisar en Git Bash por la conversión de rutas de `-subj` | `.gitattributes` fuerza LF (resuelto). Pendiente: `gen-certs.sh` y el README para Windows |
 
 ## Cómo repetir la validación
 
