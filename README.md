@@ -21,6 +21,13 @@ Para detener los servicios sin eliminar los datos se utiliza `docker compose dow
 
 Antes de cambiar de rama, detener los servicios desde la ubicación anterior conservando los volúmenes. Tras actualizar, trasladar el archivo local `02_Plataforma_SecureAudit/.env` a la raíz sin sobrescribir secretos. Si se reutiliza el certificado, trasladar el directorio anterior `proxy_nginx/certs` a `infra/nginx/certs`. El nombre del proyecto Compose se mantiene. Regenerar las credenciales con una base existente puede impedir la conexión.
 
+Si la base se creó sin la columna `case_snapshot`, migrar antes de iniciar la API y el worker. Los intentos anteriores conservarán los datos del caso disponibles al migrar.
+
+```bash
+docker compose up -d --wait mariadb
+docker compose exec -T mariadb sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"' < db/migrations/case_snapshot.sql
+```
+
 ## Componentes
 
 | Ruta | Responsabilidad |
