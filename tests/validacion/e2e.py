@@ -10,6 +10,7 @@ env = dict(l.strip().split("=", 1) for l in open(f"{ROOT}/.env") if "=" in l and
 # Verificación TLS completa contra el certificado de la plataforma (SAN: localhost)
 CTX = ssl.create_default_context(cafile=os.path.join(ROOT, "infra", "nginx", "certs", "secureaudit.crt"))
 results = []
+T0 = time.time()
 
 # Archivos de prueba del repositorio (tests/demo y tests/fixtures)
 DEMO = {
@@ -49,7 +50,10 @@ class Browser:
             resp = self.op.open(r, timeout=60)
         except urllib.error.HTTPError as e:
             resp = e
-        return resp.status if hasattr(resp, "status") else resp.code, resp.read().decode("utf8", "replace"), resp.headers
+        status = resp.status if hasattr(resp, "status") else resp.code
+        if status == 429:  # deja constancia de dónde actúa un límite de tasa y cuándo
+            print(f"  AVISO 429 en {method} {path} (t=+{time.time() - T0:.0f}s)", flush=True)
+        return status, resp.read().decode("utf8", "replace"), resp.headers
 
     def token(self, path):
         _, html, _ = self.req("GET", path)
@@ -109,8 +113,10 @@ def check(name, cond, extra=""):
 
 
 def texto(html, n=260):
-    """Texto visible al final de una página, para mostrar en el detalle de una verificación fallida."""
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))[-n:]
+    """Texto visible de una página para el detalle de una verificación fallida: el principio (estado, motivo
+    y etapas) y el final."""
+    t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+    return t if len(t) <= 2 * n else t[:n * 2] + " … " + t[-n:]
 
 
 def wait_result(b, sid, timeout=90):
