@@ -198,13 +198,13 @@ if not SOLO_ESTATICO:
     tail = [l for l in r.stdout.splitlines() if "verificaciones correctas" in l]
     fails = [l.strip() for l in r.stdout.splitlines() if l.startswith("  FAIL")]
     m2 = re.match(r"(\d+)/(\d+)", tail[0]) if tail else None
-    check("Pruebas", f"end-to-end: {tail[0] if tail else 'sin resultado'}", bool(m2) and m2.group(1) == m2.group(2) and not fails, "; ".join(fails)[:300])
+    check("Pruebas", f"end-to-end: {tail[0] if tail else 'sin resultado'}", bool(m2) and m2.group(1) == m2.group(2) and not fails, "; ".join(fails)[:4000])
     E2E_SUMMARY = tail[0] if tail else "sin resultado"
     r = sh("docker compose exec -T api node - < tests/validacion/pruebas_adversarias.js 2>&1")
     adv = [l for l in r.stdout.splitlines() if l.startswith("ADVERSARIAS")]
     advf = [l.strip() for l in r.stdout.splitlines() if l.strip().startswith("FAIL")]
     ma = re.match(r"ADVERSARIAS: (\d+)/(\d+)", adv[0]) if adv else None
-    check("Pruebas", f"adversarias (JWT falsificado, SQLi, archivos, saturación, bloqueo): {adv[0] if adv else 'sin resultado'}", bool(ma) and ma.group(1) == ma.group(2), "; ".join(advf)[:300])
+    check("Pruebas", f"adversarias (JWT falsificado, SQLi, archivos, saturación, bloqueo): {adv[0] if adv else 'sin resultado'}", bool(ma) and ma.group(1) == ma.group(2), "; ".join(advf)[:4000])
     ADV_SUMMARY = adv[0] if adv else "sin resultado"
     check("Pruebas", "tras todas las pruebas no quedan contenedores ejecutores residuales", sh("docker ps -a -q --filter label=secureaudit.role=executor").stdout.strip() == "")
 
