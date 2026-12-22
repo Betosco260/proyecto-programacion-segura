@@ -172,7 +172,9 @@ def main():
     s, _, _ = b0.req("GET", "/catalogo"); check("ruta protegida sin sesión redirige a login", s == 302)
     s, _, _ = b0.req("POST", "/login", {"username": "auditor", "password": pw_a}); check("POST sin CSRF rechazado (419)", s == 419)
     an, au, other = Browser(), Browser(), Browser()
-    other.login("analista2", pw_u)
+    _bucket.update(tokens=_LOGIN_CAP - 2, t=time.time())  # las dos peticiones de b0 ya gastaron cupo de /login
+    s, loc = other.login("analista2", pw_u)
+    check("login Analista 2 -> catálogo (cuenta activa)", loc.endswith("/catalogo"), f"{s} {loc}: si la cuenta analista2 está desactivada, reactivarla o reiniciar los volúmenes")
     s, loc = an.login("analista1", "mala-clave-123"); check("credenciales inválidas no inician sesión", loc.endswith("/login"))
     s, loc = an.login("analista1", pw_u); check("login Analista -> catálogo", loc.endswith("/catalogo"), loc)
     s, loc = au.login("auditor", pw_a); check("login Auditor -> consola", loc.endswith("/auditor/consola"), loc)
@@ -268,7 +270,12 @@ def main():
         nu.req("POST", "/catalogo/1/enviar", {"_token": tok}, {"script": ("x.php", b"<?php")})
     _, html, _ = nu.req("GET", "/catalogo/1"); check("límite de envíos por minuto (anti-saturación)", "Demasiados envíos" in html)
     _, html, _ = au.req("GET", "/auditor/usuarios")
-    m = re.findall(r"action=\"[^\"]*/usuarios/(\d+)/estado\"", html); au.req("POST", f"/auditor/usuarios/{m[-1]}/estado", {"_token": au.token("/auditor/usuarios"), "active": "0"})
+    # Se desactiva únicamente la cuenta creada por esta prueba, localizada por su nombre en la lista
+    # (nunca «la última»: si la creación falla, la última sería una cuenta sembrada).
+    fila = re.search(re.escape(uname) + r'.*?/usuarios/(\d+)/estado', html, re.S)
+    check("la cuenta creada aparece en la lista de usuarios del Auditor", bool(fila))
+    if fila:
+        au.req("POST", f"/auditor/usuarios/{fila.group(1)}/estado", {"_token": au.token("/auditor/usuarios"), "active": "0"})
     n4 = Browser(); s, loc = n4.login(uname, pw2); check("cuenta desactivada no puede iniciar sesión", loc.endswith("/login"))
     s, _, _ = an.req("GET", "/auditor/usuarios"); check("Analista no gestiona usuarios (403)", s == 403)
 
