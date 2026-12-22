@@ -39,25 +39,25 @@ let files; let subs; let audits;
 function reset() { files = []; subs = []; audits = []; blobs.clear(); jobs.length = 0; queueDown = false; }
 
 function joined(s) {
-  const c = cases.find((x) => x.id === s.case_id); const u = users.find((x) => x.id === s.user_id);
-  return { ...s, case_title: c.title, stride: c.stride, username: u.username };
+  const { case_snapshot, ...row } = s; const c = JSON.parse(case_snapshot); const u = users.find((x) => x.id === s.user_id);
+  return { ...row, timeout_seconds: c.timeout_seconds, case_title: c.title, stride: c.stride, username: u.username };
 }
 
 pool.execute = async (sql, p = []) => {
   const s = sql.replace(/\s+/g, ' ').trim();
   if (/^SELECT id, username, role, active, token_version FROM users WHERE id = \?$/.test(s)) return [users.filter((u) => u.id === p[0])];
-  if (s === 'SELECT id, language FROM cases WHERE id = ? AND published = 1') return [cases.filter((c) => c.id === p[0] && c.published)];
+  if (s.endsWith('FROM cases WHERE id = ? AND published = 1')) return [cases.filter((c) => c.id === p[0] && c.published)];
   if (s.startsWith('SELECT COUNT(*) AS pending FROM submissions')) return [[{ pending: subs.filter((x) => x.user_id === p[0] && ['queued', 'running'].includes(x.status)).length }]];
   if (s.startsWith('INSERT INTO files')) { files.push({ id: files.length + 1, owner_id: p[0], kind: p[1], original_name: p[2], stored_name: p[3], size_bytes: p[4], sha256: p[5] }); return [{ insertId: files.length }]; }
   if (s.startsWith('INSERT INTO submissions')) {
     const failed = /'failed'/.test(s);
-    const row = { id: subs.length + 1, case_id: p[0], user_id: p[1], script_file_id: p[2], doc_file_id: p[3], static_findings: p[4], created_at: new Date('2026-12-16T12:00:00Z'), started_at: null, finished_at: null, exit_code: null, duration_ms: null, stages: null, status: failed ? 'failed' : 'queued', failure_reason: null };
-    if (failed) { row.stages = p[5]; row.failure_reason = p[6]; }
+    const row = { id: subs.length + 1, case_id: p[0], user_id: p[1], script_file_id: p[2], doc_file_id: p[3], case_snapshot: p[4], static_findings: p[5], created_at: new Date('2026-12-16T12:00:00Z'), started_at: null, finished_at: null, exit_code: null, duration_ms: null, stages: null, status: failed ? 'failed' : 'queued', failure_reason: null };
+    if (failed) { row.stages = p[6]; row.failure_reason = p[7]; }
     subs.push(row); return [{ insertId: row.id }];
   }
   if (s.startsWith("UPDATE submissions SET status = 'failed'")) { const r = subs.find((x) => x.id === p[1]); r.status = 'failed'; r.failure_reason = p[0]; return [{}]; }
-  if (s.includes('FROM submissions s JOIN cases c') && s.includes('WHERE s.id = ?')) return [subs.filter((x) => x.id === p[0]).map(joined)];
-  if (s.includes('FROM submissions s JOIN cases c') && s.includes('ORDER BY s.id DESC')) {
+  if (s.includes('FROM submissions s JOIN users u') && s.includes('WHERE s.id = ?')) return [subs.filter((x) => x.id === p[0]).map(joined)];
+  if (s.includes('FROM submissions s JOIN users u') && s.includes('ORDER BY s.id DESC')) {
     let out = subs.map(joined);
     let i = 0;
     if (s.includes('s.user_id = ?')) { const v = p[i++]; out = out.filter((x) => x.user_id === v); }
@@ -68,7 +68,6 @@ pool.execute = async (sql, p = []) => {
   if (s.startsWith('SELECT stored_name, original_name, sha256 FROM files')) return [files.filter((f) => f.id === p[0])];
   if (s.startsWith('SELECT original_name, sha256 FROM files')) return [files.filter((f) => f.id === p[0])];
   if (s.startsWith('SELECT stored_name, original_name FROM files')) return [files.filter((f) => f.id === p[0])];
-  if (s.startsWith('SELECT timeout_seconds FROM cases')) return [cases.filter((c) => c.id === p[0])];
   if (s.includes('COUNT(*) AS total')) return [[{ total: subs.length, approved: 0, failed: subs.filter((x) => x.status === 'failed').length, pending: subs.filter((x) => x.status === 'queued').length }]];
   if (s.includes('FROM cases c LEFT JOIN submissions')) return [cases.map((c) => ({ id: c.id, title: c.title, stride: c.stride, attempts: subs.filter((x) => x.case_id === c.id).length, approved: 0, failed: 0 }))];
   if (s.includes('FROM users u LEFT JOIN submissions')) return [users.filter((u) => u.role === 'analyst').map((u) => ({ username: u.username, full_name: u.full_name, attempts: subs.filter((x) => x.user_id === u.id).length, approved: 0 }))];
@@ -165,6 +164,18 @@ test('Listado: el Analista solo ve lo suyo; el Auditor ve todo y puede filtrar',
   assert.equal(todo.body.length, 2);
   assert.equal((await get('/submissions?status=failed', tok(1))).body.length, 0);
   assert.equal((await get('/submissions?case_id=2', tok(1))).body.length, 2);
+});
+
+test('editar el caso conserva el reporte del intento', async (t) => {
+  const original = cases[1];
+  t.after(() => { cases[1] = original; });
+  await enviar(2, { script: { name: 'solucion.py', body: PY_OK } });
+  cases[1] = { ...original, title: 'Otro caso', stride: 'T', timeout_seconds: 30 };
+  const rep = await get('/submissions/1/report', tok(1));
+  assert.match(rep.body, /Contraseñas en bitácora \(STRIDE I\)/);
+  assert.match(rep.body, /Limite tiempo:\s+10 s/);
+  const detail = await get('/submissions/1', tok(2));
+  assert.equal(detail.body.case_snapshot, undefined);
 });
 
 test('Detalle, código, reporte y documento: dueño o Auditor; un intento ajeno responde 404', async () => {
