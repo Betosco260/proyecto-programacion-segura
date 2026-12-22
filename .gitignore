@@ -1,0 +1,16 @@
+.env
+CREDENCIALES.txt
+infra/nginx/certs/
+**/proxy_nginx/certs/
+
+node_modules/
+vendor/
+!**/portal/public/vendor/
+__pycache__/
+*.pyc
+
+*.log
+.DS_Store
+Thumbs.db
+
+01_Documentos_Originales/
