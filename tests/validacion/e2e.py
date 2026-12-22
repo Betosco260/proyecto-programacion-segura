@@ -10,6 +10,7 @@ env = dict(l.strip().split("=", 1) for l in open(f"{ROOT}/.env") if "=" in l and
 # Verificación TLS completa contra el certificado de la plataforma (SAN: localhost)
 CTX = ssl.create_default_context(cafile=os.path.join(ROOT, "infra", "nginx", "certs", "secureaudit.crt"))
 results = []
+T0 = time.time()
 
 # Archivos de prueba del repositorio (tests/demo y tests/fixtures)
 DEMO = {
@@ -26,6 +27,18 @@ DEMO = {
     "caso2_excepcion": "logs/2C_EXCEPCION_falla_error_ejecucion.py",
 }
 DOC_ANALISIS = f"{ROOT}/tests/fixtures/documents/DOCUMENTO_de_analisis_para_adjuntar.txt"
+
+
+_ultima = [0.0]
+
+
+def _ritmo(min_intervalo=0.15):
+    """Separa las peticiones al menos 0,15 s (unas 6 por segundo): el límite general de Nginx es de 10 por
+    segundo con ráfaga de 20, y las pruebas sin esperas lo superaban y recibían 429."""
+    espera = _ultima[0] + min_intervalo - time.time()
+    if espera > 0:
+        time.sleep(espera)
+    _ultima[0] = time.time()
 
 
 class Browser:
@@ -45,11 +58,20 @@ class Browser:
         elif data is not None:
             body = urllib.parse.urlencode(data).encode(); headers["Content-Type"] = "application/x-www-form-urlencoded"
         r = urllib.request.Request(BASE + path, data=body, method=method, headers=headers)
-        try:
-            resp = self.op.open(r, timeout=60)
-        except urllib.error.HTTPError as e:
-            resp = e
-        return resp.status if hasattr(resp, "status") else resp.code, resp.read().decode("utf8", "replace"), resp.headers
+        for intento in range(6):
+            _ritmo()
+            try:
+                resp = self.op.open(r, timeout=60)
+            except urllib.error.HTTPError as e:
+                resp = e
+            if getattr(resp, "status", getattr(resp, "code", 0)) != 429 or path.startswith("/login"):
+                break
+            print(f"  AVISO 429 en {method} {path} (t=+{time.time() - T0:.0f}s): se espera y se repite", flush=True)
+            time.sleep(2 * (intento + 1))
+        status = resp.status if hasattr(resp, "status") else resp.code
+        if status == 429:
+            print(f"  AVISO 429 final en {method} {path} (t=+{time.time() - T0:.0f}s)", flush=True)
+        return status, resp.read().decode("utf8", "replace"), resp.headers
 
     def token(self, path):
         _, html, _ = self.req("GET", path)
@@ -108,6 +130,13 @@ def check(name, cond, extra=""):
     results.append(cond); print(("  PASS " if cond else "  FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
 
 
+def texto(html, n=260):
+    """Texto visible de una página para el detalle de una verificación fallida: el principio (estado, motivo
+    y etapas) y el final."""
+    t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+    return t if len(t) <= 2 * n else t[:n * 2] + " … " + t[-n:]
+
+
 def wait_result(b, sid, timeout=90):
     """Sondea el detalle del intento hasta que deje de estar en cola/ejecución."""
     end, html = time.time() + timeout, ""
@@ -143,7 +172,9 @@ def main():
     s, _, _ = b0.req("GET", "/catalogo"); check("ruta protegida sin sesión redirige a login", s == 302)
     s, _, _ = b0.req("POST", "/login", {"username": "auditor", "password": pw_a}); check("POST sin CSRF rechazado (419)", s == 419)
     an, au, other = Browser(), Browser(), Browser()
-    other.login("analista2", pw_u)
+    _bucket.update(tokens=_LOGIN_CAP - 2, t=time.time())  # las dos peticiones de b0 ya gastaron cupo de /login
+    s, loc = other.login("analista2", pw_u)
+    check("login Analista 2 -> catálogo (cuenta activa)", loc.endswith("/catalogo"), f"{s} {loc}: si la cuenta analista2 está desactivada, reactivarla o reiniciar los volúmenes")
     s, loc = an.login("analista1", "mala-clave-123"); check("credenciales inválidas no inician sesión", loc.endswith("/login"))
     s, loc = an.login("analista1", pw_u); check("login Analista -> catálogo", loc.endswith("/catalogo"), loc)
     s, loc = au.login("auditor", pw_a); check("login Auditor -> consola", loc.endswith("/auditor/consola"), loc)
@@ -157,7 +188,7 @@ def main():
     print("== Escenario 1 (Elevación de privilegios, Bash)")
     s, id_ok = submit(an, 1, "caso1_correcta", ("analisis.txt", open(DOC_ANALISIS, "rb").read()))
     check("envío aceptado y encolado", id_ok is not None, str(s))
-    html = wait_result(an, id_ok); check("solución CORRECTA -> Aprobada", "Aprobada" in html and "FALLA" not in html, re.sub(r"<[^>]+>", " ", html)[-300:])
+    html = wait_result(an, id_ok); check("solución CORRECTA -> Aprobada", "Aprobada" in html and "FALLA" not in html, texto(html))
     s, id_eval = submit(an, 1, "caso1_insegura_eval")
     html = wait_result(an, id_eval); check("solución INSEGURA (eval) -> Auditoría Fallida por sanitización", "Auditoría Fallida" in html and "Sanitización" in html and "inyecci" in html.lower())
     s, id_def = submit(an, 1, "caso1_defectuosa")
@@ -168,9 +199,9 @@ def main():
     html = wait_result(an, id_exc); check("error de ejecución -> Auditoría Fallida", "Auditoría Fallida" in html and "código 3" in html)
 
     print("== Escenario 2 (Divulgación de información, Python)")
-    s, a = submit(other, 2, "caso2_correcta"); html = wait_result(other, a); check("solución correcta -> Aprobada", "Aprobada" in html and "FALLA" not in html, re.sub(r"<[^>]+>", " ", html)[-300:])
-    s, a = submit(other, 2, "caso2_insegura_shell"); html = wait_result(other, a); check("os.system inseguro -> Fallida por sanitización", "Auditoría Fallida" in html and "inyecci" in html.lower())
-    s, a = submit(other, 2, "caso2_excepcion"); html = wait_result(other, a); check("excepción no controlada -> Auditoría Fallida", "Auditoría Fallida" in html and "código 1" in html)
+    s, a = submit(other, 2, "caso2_correcta"); html = wait_result(other, a); check("solución correcta -> Aprobada", "Aprobada" in html and "FALLA" not in html, texto(html))
+    s, a = submit(other, 2, "caso2_insegura_shell"); html = wait_result(other, a); check("os.system inseguro -> Fallida por sanitización (acepta una ruta inexistente con espacios)", "Auditoría Fallida" in html and "Sanitización" in html and "ruta inexistente" in html.lower(), texto(html))
+    s, a = submit(other, 2, "caso2_excepcion"); html = wait_result(other, a); check("excepción no controlada -> Auditoría Fallida", "Auditoría Fallida" in html and "código 1" in html, texto(html))
     s, _ = submit(other, 2, "caso1_correcta"); check("script .sh rechazado en caso Python", s in (302,) and True)
 
     print("== Validación de archivos y permisos (STRIDE: T, I, E)")
@@ -210,8 +241,9 @@ def main():
     check("hallazgo crítico (curl | sh) -> RECHAZADO por evaluación estática, sin ejecutarse",
           "Auditoría Fallida" in html and "Rechazada" in html and "SA003" in html and "Ejecución de la solución" not in html)
     s, id_r2 = submit(other, 1, "caso1_rechazada_shellcheck"); html = wait_result(other, id_r2)
-    check("ShellCheck error de sintaxis -> RECHAZADO por evaluación estática", "Rechazada" in html and "SC1" in html and "Ejecución de la solución" not in html)
-    _, html, _ = an.req("GET", f"/intentos/{id_ok}"); check("solución aprobada muestra el panel «Evaluación estática»", "Evaluación estática" in html)
+    check("ShellCheck error de sintaxis -> RECHAZADO por evaluación estática", "Rechazada" in html and "SC1" in html and "Ejecución de la solución" not in html, texto(html))
+    # El panel solo aparece cuando hay hallazgos: la solución aprobada no tiene ninguno; la de eval sí (SA001, no bloqueante).
+    _, html, _ = an.req("GET", f"/intentos/{id_eval}"); check("el panel «Evaluación estática» muestra los hallazgos no bloqueantes (SA001 en eval)", "Evaluación estática" in html and "SA001" in html, texto(html))
     import subprocess as sp
     jobs = sp.run(["docker", "exec", "secureaudit-redis-1", "sh", "-c", f"redis-cli -a \"$REDIS_PASSWORD\" --no-auth-warning exists 'bull:evaluations:submission-{id_r1}' 'bull:evaluations:submission-{id_r2}'"], capture_output=True, text=True).stdout.strip()
     check("los envíos rechazados NO se encolaron en Redis", jobs == "0", jobs)
@@ -219,8 +251,8 @@ def main():
     print("== Reportes, bitácora y cuentas")
     s, txt, h = an.req("GET", f"/intentos/{id_ok}/reporte")
     check("reporte descargable (dueño)", s == 200 and "APROBADA" in txt and "SECUENCIA DE EVALUACION" in txt and "attachment" in (h.get("Content-Disposition") or ""))
-    s, _, _ = other.req("GET", f"/intentos/{id_ok}/reporte"); check("reporte ajeno denegado a otro Analista (404)", s == 404)
-    s, txt, _ = au.req("GET", f"/intentos/{id_def}/reporte"); check("Auditor descarga reporte de intento fallido", s == 200 and "AUDITORIA FALLIDA" in txt)
+    s, _, _ = other.req("GET", f"/intentos/{id_ok}/reporte"); check("reporte ajeno denegado a otro Analista (404)", s == 404, str(s))
+    s, txt, _ = au.req("GET", f"/intentos/{id_def}/reporte"); check("Auditor descarga reporte de intento fallido", s == 200 and "AUDITORIA FALLIDA" in txt, f"{s} {texto(txt, 160)}")
     au.req("POST", "/auditor/bitacora/verificar", {"_token": au.token("/auditor/bitacora")})
     _, html, _ = au.req("GET", "/auditor/bitacora"); check("cadena de hashes de la bitácora íntegra", "Cadena íntegra" in html, re.sub(r"<[^>]+>", " ", html)[:200])
     uname, pw1, pw2 = "e2e_" + uuid.uuid4().hex[:8], "Prueba-Inicial-123", "Prueba-Nueva-456"
@@ -238,7 +270,12 @@ def main():
         nu.req("POST", "/catalogo/1/enviar", {"_token": tok}, {"script": ("x.php", b"<?php")})
     _, html, _ = nu.req("GET", "/catalogo/1"); check("límite de envíos por minuto (anti-saturación)", "Demasiados envíos" in html)
     _, html, _ = au.req("GET", "/auditor/usuarios")
-    m = re.findall(r"action=\"[^\"]*/usuarios/(\d+)/estado\"", html); au.req("POST", f"/auditor/usuarios/{m[-1]}/estado", {"_token": au.token("/auditor/usuarios"), "active": "0"})
+    # Se desactiva únicamente la cuenta creada por esta prueba, localizada por su nombre en la lista
+    # (nunca «la última»: si la creación falla, la última sería una cuenta sembrada).
+    fila = re.search(re.escape(uname) + r'.*?/usuarios/(\d+)/estado', html, re.S)
+    check("la cuenta creada aparece en la lista de usuarios del Auditor", bool(fila))
+    if fila:
+        au.req("POST", f"/auditor/usuarios/{fila.group(1)}/estado", {"_token": au.token("/auditor/usuarios"), "active": "0"})
     n4 = Browser(); s, loc = n4.login(uname, pw2); check("cuenta desactivada no puede iniciar sesión", loc.endswith("/login"))
     s, _, _ = an.req("GET", "/auditor/usuarios"); check("Analista no gestiona usuarios (403)", s == 403)
 
