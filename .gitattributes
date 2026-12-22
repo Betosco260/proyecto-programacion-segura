@@ -1,0 +1,12 @@
+# Los contenedores son Linux: los archivos de texto se extraen con saltos de línea LF
+# aunque el repositorio se clone en Windows (con CRLF fallan los scripts .sh y los shebang).
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.docx binary
+*.zip binary
