@@ -108,6 +108,11 @@ def check(name, cond, extra=""):
     results.append(cond); print(("  PASS " if cond else "  FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
 
 
+def texto(html, n=260):
+    """Texto visible al final de una página, para mostrar en el detalle de una verificación fallida."""
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))[-n:]
+
+
 def wait_result(b, sid, timeout=90):
     """Sondea el detalle del intento hasta que deje de estar en cola/ejecución."""
     end, html = time.time() + timeout, ""
@@ -169,7 +174,7 @@ def main():
 
     print("== Escenario 2 (Divulgación de información, Python)")
     s, a = submit(other, 2, "caso2_correcta"); html = wait_result(other, a); check("solución correcta -> Aprobada", "Aprobada" in html and "FALLA" not in html, re.sub(r"<[^>]+>", " ", html)[-300:])
-    s, a = submit(other, 2, "caso2_insegura_shell"); html = wait_result(other, a); check("os.system inseguro -> Fallida por sanitización", "Auditoría Fallida" in html and "inyecci" in html.lower())
+    s, a = submit(other, 2, "caso2_insegura_shell"); html = wait_result(other, a); check("os.system inseguro -> Fallida por sanitización", "Auditoría Fallida" in html and "inyecci" in html.lower(), texto(html))
     s, a = submit(other, 2, "caso2_excepcion"); html = wait_result(other, a); check("excepción no controlada -> Auditoría Fallida", "Auditoría Fallida" in html and "código 1" in html)
     s, _ = submit(other, 2, "caso1_correcta"); check("script .sh rechazado en caso Python", s in (302,) and True)
 
@@ -210,8 +215,9 @@ def main():
     check("hallazgo crítico (curl | sh) -> RECHAZADO por evaluación estática, sin ejecutarse",
           "Auditoría Fallida" in html and "Rechazada" in html and "SA003" in html and "Ejecución de la solución" not in html)
     s, id_r2 = submit(other, 1, "caso1_rechazada_shellcheck"); html = wait_result(other, id_r2)
-    check("ShellCheck error de sintaxis -> RECHAZADO por evaluación estática", "Rechazada" in html and "SC1" in html and "Ejecución de la solución" not in html)
-    _, html, _ = an.req("GET", f"/intentos/{id_ok}"); check("solución aprobada muestra el panel «Evaluación estática»", "Evaluación estática" in html)
+    check("ShellCheck error de sintaxis -> RECHAZADO por evaluación estática", "Rechazada" in html and "SC1" in html and "Ejecución de la solución" not in html, texto(html))
+    # El panel solo aparece cuando hay hallazgos: la solución aprobada no tiene ninguno; la de eval sí (SA001, no bloqueante).
+    _, html, _ = an.req("GET", f"/intentos/{id_eval}"); check("el panel «Evaluación estática» muestra los hallazgos no bloqueantes (SA001 en eval)", "Evaluación estática" in html and "SA001" in html, texto(html))
     import subprocess as sp
     jobs = sp.run(["docker", "exec", "secureaudit-redis-1", "sh", "-c", f"redis-cli -a \"$REDIS_PASSWORD\" --no-auth-warning exists 'bull:evaluations:submission-{id_r1}' 'bull:evaluations:submission-{id_r2}'"], capture_output=True, text=True).stdout.strip()
     check("los envíos rechazados NO se encolaron en Redis", jobs == "0", jobs)
@@ -219,8 +225,8 @@ def main():
     print("== Reportes, bitácora y cuentas")
     s, txt, h = an.req("GET", f"/intentos/{id_ok}/reporte")
     check("reporte descargable (dueño)", s == 200 and "APROBADA" in txt and "SECUENCIA DE EVALUACION" in txt and "attachment" in (h.get("Content-Disposition") or ""))
-    s, _, _ = other.req("GET", f"/intentos/{id_ok}/reporte"); check("reporte ajeno denegado a otro Analista (404)", s == 404)
-    s, txt, _ = au.req("GET", f"/intentos/{id_def}/reporte"); check("Auditor descarga reporte de intento fallido", s == 200 and "AUDITORIA FALLIDA" in txt)
+    s, _, _ = other.req("GET", f"/intentos/{id_ok}/reporte"); check("reporte ajeno denegado a otro Analista (404)", s == 404, str(s))
+    s, txt, _ = au.req("GET", f"/intentos/{id_def}/reporte"); check("Auditor descarga reporte de intento fallido", s == 200 and "AUDITORIA FALLIDA" in txt, f"{s} {texto(txt, 160)}")
     au.req("POST", "/auditor/bitacora/verificar", {"_token": au.token("/auditor/bitacora")})
     _, html, _ = au.req("GET", "/auditor/bitacora"); check("cadena de hashes de la bitácora íntegra", "Cadena íntegra" in html, re.sub(r"<[^>]+>", " ", html)[:200])
     uname, pw1, pw2 = "e2e_" + uuid.uuid4().hex[:8], "Prueba-Inicial-123", "Prueba-Nueva-456"
