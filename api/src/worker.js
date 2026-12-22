@@ -14,9 +14,8 @@ function makeProcessor({ pool, store, runAudit, record }) {
       locked = true;
       const ids = [submissionId, userId];
       const [[sub]] = await conn.execute(
-        `SELECT s.status, f.stored_name, c.language, c.timeout_seconds, c.init_script,
-                c.validation_input, c.expected_output, c.sanitize_script, c.final_script
-         FROM submissions s JOIN cases c ON c.id=s.case_id
+        `SELECT s.status, f.stored_name, s.case_snapshot
+         FROM submissions s
          JOIN files f ON f.id=s.script_file_id AND f.owner_id=s.user_id AND f.kind='script'
          WHERE s.id=? AND s.user_id=?`, ids);
       if (!sub) throw new Error('Envío o archivo no disponible para este usuario');
@@ -28,13 +27,14 @@ function makeProcessor({ pool, store, runAudit, record }) {
       const start = Date.now();
       let result;
       try {
+        const snapshot = JSON.parse(sub.case_snapshot);
         const solution = await store.read(sub.stored_name);
         const run = await runAudit({
-          'config.json': JSON.stringify({ timeout: sub.timeout_seconds, language: sub.language }),
-          'init.sh': sub.init_script, 'input.txt': sub.validation_input,
-          'expected.txt': sub.expected_output, 'sanitize.sh': sub.sanitize_script,
-          'final.sh': sub.final_script, solution,
-        }, sub.timeout_seconds);
+          'config.json': JSON.stringify({ timeout: snapshot.timeout_seconds, language: snapshot.language }),
+          'init.sh': snapshot.init_script, 'input.txt': snapshot.validation_input,
+          'expected.txt': snapshot.expected_output, 'sanitize.sh': snapshot.sanitize_script,
+          'final.sh': snapshot.final_script, solution,
+        }, snapshot.timeout_seconds);
         result = parseResult(run);
       } catch {
         result = { status: 'failed', failure_reason: 'Auditoría Fallida: error de lectura o ejecución' };

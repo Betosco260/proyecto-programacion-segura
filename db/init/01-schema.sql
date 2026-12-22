@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS submissions (
   doc_file_id     INT UNSIGNED NULL,
   status          ENUM('queued','running','approved','failed') NOT NULL DEFAULT 'queued',
   failure_reason  VARCHAR(255) NULL,
+  case_snapshot   JSON NOT NULL,
   static_findings JSON NULL,
   stages          JSON NULL,
   exit_code       INT NULL,

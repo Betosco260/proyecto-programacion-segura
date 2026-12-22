@@ -12,7 +12,7 @@ function fixture(status, output, acquired = 1) {
       if (sql.includes('RELEASE_LOCK')) return [[]];
       assert.doesNotMatch(sql, /static_findings/);
       assert.deepEqual(params.slice(-2), [12, 7]);
-      if (sql.startsWith('SELECT')) return [status ? [{ status, stored_name: 'key', language: 'bash', timeout_seconds: 10 }] : []];
+      if (sql.startsWith('SELECT')) return [status ? [{ status, stored_name: 'key', case_snapshot: JSON.stringify({ language: 'bash', timeout_seconds: 10, validation_input: 'hola' }) }] : []];
       if (sql.includes('finished_at')) {
         calls.saved = params;
         status = params[0];
@@ -26,6 +26,8 @@ function fixture(status, output, acquired = 1) {
     store: { async read(key) { calls.reads++; assert.equal(key, 'key'); return Buffer.from('echo hola'); } },
     async runAudit(files) {
       calls.runs++;
+      calls.input = files['input.txt'];
+      calls.config = JSON.parse(files['config.json']);
       calls.solution = files.solution.toString();
       return output;
     },
@@ -50,6 +52,8 @@ test('guarda el resultado una sola vez y conserva los ceros', async () => {
   assert.deepEqual(f.saved.slice(3), [0, 0, 12, 7]);
   assert.equal(f.saved[0], 'approved');
   assert.equal(f.records, 1);
+  assert.equal(f.input, 'hola');
+  assert.deepEqual(f.config, { language: 'bash', timeout: 10 });
   assert.equal(f.runs, 1);
 });
 test('un timeout deja un fallo terminal con motivo', async () => {
