@@ -29,6 +29,18 @@ DEMO = {
 DOC_ANALISIS = f"{ROOT}/tests/fixtures/documents/DOCUMENTO_de_analisis_para_adjuntar.txt"
 
 
+_ultima = [0.0]
+
+
+def _ritmo(min_intervalo=0.15):
+    """Separa las peticiones al menos 0,15 s (unas 6 por segundo): el límite general de Nginx es de 10 por
+    segundo con ráfaga de 20, y las pruebas sin esperas lo superaban y recibían 429."""
+    espera = _ultima[0] + min_intervalo - time.time()
+    if espera > 0:
+        time.sleep(espera)
+    _ultima[0] = time.time()
+
+
 class Browser:
     def __init__(self):
         self.jar = http.cookiejar.CookieJar()
@@ -46,13 +58,19 @@ class Browser:
         elif data is not None:
             body = urllib.parse.urlencode(data).encode(); headers["Content-Type"] = "application/x-www-form-urlencoded"
         r = urllib.request.Request(BASE + path, data=body, method=method, headers=headers)
-        try:
-            resp = self.op.open(r, timeout=60)
-        except urllib.error.HTTPError as e:
-            resp = e
+        for intento in range(6):
+            _ritmo()
+            try:
+                resp = self.op.open(r, timeout=60)
+            except urllib.error.HTTPError as e:
+                resp = e
+            if getattr(resp, "status", getattr(resp, "code", 0)) != 429 or path.startswith("/login"):
+                break
+            print(f"  AVISO 429 en {method} {path} (t=+{time.time() - T0:.0f}s): se espera y se repite", flush=True)
+            time.sleep(2 * (intento + 1))
         status = resp.status if hasattr(resp, "status") else resp.code
-        if status == 429:  # deja constancia de dónde actúa un límite de tasa y cuándo
-            print(f"  AVISO 429 en {method} {path} (t=+{time.time() - T0:.0f}s)", flush=True)
+        if status == 429:
+            print(f"  AVISO 429 final en {method} {path} (t=+{time.time() - T0:.0f}s)", flush=True)
         return status, resp.read().decode("utf8", "replace"), resp.headers
 
     def token(self, path):
@@ -168,7 +186,7 @@ def main():
     print("== Escenario 1 (Elevación de privilegios, Bash)")
     s, id_ok = submit(an, 1, "caso1_correcta", ("analisis.txt", open(DOC_ANALISIS, "rb").read()))
     check("envío aceptado y encolado", id_ok is not None, str(s))
-    html = wait_result(an, id_ok); check("solución CORRECTA -> Aprobada", "Aprobada" in html and "FALLA" not in html, re.sub(r"<[^>]+>", " ", html)[-300:])
+    html = wait_result(an, id_ok); check("solución CORRECTA -> Aprobada", "Aprobada" in html and "FALLA" not in html, texto(html))
     s, id_eval = submit(an, 1, "caso1_insegura_eval")
     html = wait_result(an, id_eval); check("solución INSEGURA (eval) -> Auditoría Fallida por sanitización", "Auditoría Fallida" in html and "Sanitización" in html and "inyecci" in html.lower())
     s, id_def = submit(an, 1, "caso1_defectuosa")
@@ -179,9 +197,9 @@ def main():
     html = wait_result(an, id_exc); check("error de ejecución -> Auditoría Fallida", "Auditoría Fallida" in html and "código 3" in html)
 
     print("== Escenario 2 (Divulgación de información, Python)")
-    s, a = submit(other, 2, "caso2_correcta"); html = wait_result(other, a); check("solución correcta -> Aprobada", "Aprobada" in html and "FALLA" not in html, re.sub(r"<[^>]+>", " ", html)[-300:])
-    s, a = submit(other, 2, "caso2_insegura_shell"); html = wait_result(other, a); check("os.system inseguro -> Fallida por sanitización", "Auditoría Fallida" in html and "inyecci" in html.lower(), texto(html))
-    s, a = submit(other, 2, "caso2_excepcion"); html = wait_result(other, a); check("excepción no controlada -> Auditoría Fallida", "Auditoría Fallida" in html and "código 1" in html)
+    s, a = submit(other, 2, "caso2_correcta"); html = wait_result(other, a); check("solución correcta -> Aprobada", "Aprobada" in html and "FALLA" not in html, texto(html))
+    s, a = submit(other, 2, "caso2_insegura_shell"); html = wait_result(other, a); check("os.system inseguro -> Fallida por sanitización (acepta una ruta inexistente con espacios)", "Auditoría Fallida" in html and "Sanitización" in html and "ruta inexistente" in html.lower(), texto(html))
+    s, a = submit(other, 2, "caso2_excepcion"); html = wait_result(other, a); check("excepción no controlada -> Auditoría Fallida", "Auditoría Fallida" in html and "código 1" in html, texto(html))
     s, _ = submit(other, 2, "caso1_correcta"); check("script .sh rechazado en caso Python", s in (302,) and True)
 
     print("== Validación de archivos y permisos (STRIDE: T, I, E)")
