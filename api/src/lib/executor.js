@@ -57,7 +57,10 @@ async function runAudit(files, timeoutSeconds) {
     err.on('data', (d) => { if (stderr.length < 20000) stderr += d.toString('utf8'); });
 
     await container.start();
-    stream.write(await buildTar(files));
+    // Se espera a que el trabajo se escriba completo en el socket antes de cerrar stdin; si se cierra antes,
+    // el ejecutor puede recibir un tar incompleto y fallar con ReadError.
+    const payload = await buildTar(files);
+    await new Promise((resolve, reject) => stream.write(payload, err => (err ? reject(err) : resolve())));
     stream.end();
 
     // Este plazo cubre todas las etapas, incluidas las ejecuciones adicionales de sanitización.
