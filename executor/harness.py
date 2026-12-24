@@ -231,4 +231,4 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print("@@RESULT@@" + json.dumps({"status": "failed", "failure_reason": f"Error interno del ejecutor: {type(exc).__name__}", "stages": []}))
+        print("@@RESULT@@" + json.dumps({"status": "failed", "failure_reason": f"Error interno del ejecutor: {type(exc).__name__}", "stages": [], "internal": True}))
