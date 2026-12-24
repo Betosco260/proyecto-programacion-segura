@@ -27,7 +27,8 @@ function makeProcessor({ pool, store, runAudit, record }) {
       const start = Date.now();
       let result;
       try {
-        const snapshot = JSON.parse(sub.case_snapshot);
+        // La columna es JSON: según el driver llega como texto o ya convertida en objeto.
+        const snapshot = typeof sub.case_snapshot === 'string' ? JSON.parse(sub.case_snapshot) : sub.case_snapshot;
         const solution = await store.read(sub.stored_name);
         const job = {
           'config.json': JSON.stringify({ timeout: snapshot.timeout_seconds, language: snapshot.language }),
@@ -41,7 +42,8 @@ function makeProcessor({ pool, store, runAudit, record }) {
           attempt += 1;
           result = parseResult(await runAudit(job, snapshot.timeout_seconds));
         } while (result.internal && attempt < MAX_INTERNAL_ATTEMPTS);
-      } catch {
+      } catch (err) {
+        console.error('Auditoría fallida por excepción (envío ' + submissionId + '):', err && err.stack ? err.stack : err);
         result = { status: 'failed', failure_reason: 'Auditoría Fallida: error de lectura o ejecución' };
       }
       const status = result.status;
