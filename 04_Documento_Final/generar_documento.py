@@ -303,25 +303,31 @@ def construir(ruta_docx):
         f"{e}: {sum(1 for a in C.AMENAZAS if a[7] == e)}" for e in C.ESTADOS if any(a[7] == e for a in C.AMENAZAS)) + ".",
         cursiva=True, tam=9)
 
-    # 7. Pruebas
+    # 7. Docker y análisis estático; 8. Pruebas
     seccion(doc, False)
-    doc.add_heading("7. Pruebas y evidencias", level=1)
+    doc.add_heading("7. Cómo se combinan Docker y el análisis estático", level=1)
+    parrafo(doc, "Cada envío del Analista recorre estas fases, de la entrada a la salida:")
+    tabla(doc, ["Fase", "Qué ocurre", "Dónde está"], C.FLUJO_ANALISIS, [3.3, 9.6, 3.7], tam=9)
+    parrafo(doc, C.FLUJO_ANALISIS_NOTA)
+    doc.add_heading("7.1 Bitácora de errores y escenarios de prueba", level=2)
+    parrafo(doc, C.BITACORA_ERRORES)
+    doc.add_heading("8. Pruebas y evidencias", level=1)
     vinetas(doc, C.PRUEBAS)
-    doc.add_heading("7.1 Resultados de la validación del equipo", level=2)
+    doc.add_heading("8.1 Resultados de la validación del equipo", level=2)
     tabla(doc, ["Suite", "Resultado", "Detalle"], C.VALIDACION, [5.0, 2.5, 9.0], tam=9, centrar=(1,))
     parrafo(doc, C.FUENTE_VALIDACION, cursiva=True, tam=9)
     pngs = sorted(glob.glob(os.path.join(CAPTURAS, "*.png")))
     if pngs:
-        doc.add_heading("7.2 Capturas de la demostración", level=2)
+        doc.add_heading("8.2 Capturas de la demostración", level=2)
         for i, ruta in enumerate(pngs, 1):
             titulo = os.path.splitext(os.path.basename(ruta))[0].replace("_", " ")
             doc.add_picture(ruta, width=Cm(15.5))
             parrafo(doc, f"Captura {i}. {titulo}", cursiva=True, tam=9, alinear=WD_ALIGN_PARAGRAPH.CENTER)
 
-    doc.add_heading("8. Riesgos residuales y mejoras futuras", level=1)
+    doc.add_heading("9. Riesgos residuales y mejoras futuras", level=1)
     vinetas(doc, C.RIESGOS)
 
-    doc.add_heading("9. Fuentes", level=1)
+    doc.add_heading("10. Fuentes", level=1)
     for nombre, url in C.FUENTES:
         parrafo(doc, f"{nombre}. {url}", tam=9.5)
 

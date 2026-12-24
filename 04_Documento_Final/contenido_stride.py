@@ -308,6 +308,30 @@ VALIDACION = [
 ]
 FUENTE_VALIDACION = "Fuente: tests/validacion/REPORTE_VALIDACION.md del repositorio."
 
+# Sección 7: cómo se combinan el análisis estático y Docker (entrada, procesamiento y salida)
+FLUJO_ANALISIS = [
+    ("Entrada",
+     "El Analista sube un script (.py o .sh, hasta 100 KiB) y, si quiere, un documento (.pdf, .docx, .txt o .md, hasta 2 MiB). La API valida extensión, tamaño, contenido y firma, lo guarda con nombre UUID y permisos 0600, y toma una copia del caso (snapshot) con la inicialización, la entrada, la salida esperada y los verificadores del Auditor.",
+     "api/src/lib/files.js, api/src/routes/submissions.js"),
+    ("Procesamiento 1: análisis estático",
+     "Antes de ejecutar nada, la API analiza el código como texto, sin correrlo. Aplica diez reglas propias (SA001 a SA010: eval, os.system o shell=True, curl | sh, borrado de la raíz, acceso a docker.sock, fork bomb, entre otras) y, en Bash, ShellCheck. Un hallazgo crítico, o un error de ShellCheck, rechaza el envío: queda registrado como fallido, con la regla y la línea, y no llega a la cola. Los hallazgos no bloqueantes se guardan y se muestran en el reporte.",
+     "api/src/lib/static-analysis.js, api/src/lib/shellcheck.js"),
+    ("Procesamiento 2: cola y worker",
+     "Si el análisis estático no bloquea, el envío entra a una cola BullMQ con límite por usuario. El worker toma el trabajo, lo reclama una sola vez y pide a Docker, a través de un proxy con permisos limitados, un contenedor nuevo para ese intento.",
+     "api/src/lib/queue.js, api/src/worker.js"),
+    ("Procesamiento 3: ejecución en Docker",
+     "El contenedor ejecutor no tiene red, usa raíz de solo lectura, sin capacidades extra, con límites de memoria, CPU, procesos y archivos, y tmpfs para el trabajo. El trabajo entra por la entrada estándar. Allí corre en cuatro etapas: ejecución de la solución con límite de tiempo, comparación de la salida con la esperada, estado final (la vulnerabilidad quedó corregida) y sanitización (resiste entradas maliciosas). El contenedor se destruye al terminar.",
+     "executor/Dockerfile, executor/harness.py, api/src/lib/executor.js"),
+    ("Salida",
+     "El resultado es Aprobada o Auditoría Fallida con la etapa que falló, más el reporte con los hallazgos estáticos y el detalle de cada etapa. Todo queda en la bitácora de auditoría encadenada. El Analista ve su intento; el Auditor ve todos.",
+     "api/src/routes/submissions.js, portal (vistas de intentos)"),
+]
+FLUJO_ANALISIS_NOTA = ("Las dos capas se complementan. El análisis estático es rápido y barato, y evita ejecutar lo que es evidentemente peligroso, pero solo ve texto y se puede esquivar. Docker ejecuta de verdad el script, "
+    "pero dentro de un contenedor aislado que limita el daño aunque el análisis estático no detecte algo. Si el aislamiento falla, el análisis estático ya filtró lo más grave; si el análisis falla, el contenedor lo contiene.")
+BITACORA_ERRORES = ("La bitácora manual de errores del equipo (Bitacora_errores_Equipo7.xlsx) registra los errores encontrados al usar esta cadena, con su módulo, entrada, resultado esperado y obtenido, severidad, estado y responsable. "
+    "Su hoja de escenarios de prueba contrasta cada caso de tests/demo y tests/fixtures con el resultado esperado y la etapa que debe detectarlo (estática, ejecución, sanitización o estado final), por ejemplo: 1F y 1G se rechazan en la evaluación estática sin ejecutarse, 1B y 2B fallan en la sanitización, 1D por tiempo límite y 1C en el estado final. "
+    "El error E14 (ReadError intermitente del ejecutor en 1E y 2C) es el defecto abierto que afecta a la etapa de ejecución; la corrección propuesta es reintentar los errores internos en un contenedor nuevo antes de emitir un veredicto.")
+
 RIESGOS = [
     "Autenticación multifactor para el Auditor (A02).",
     "Los contenedores nginx y laravel no tienen cap_drop ni raíz de solo lectura; los demás servicios sí (observación 1 de la validación).",
